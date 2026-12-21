@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoWE</title>
+<meta name="description" content="MoWE: Spatially Adaptive Mixture-of-Wavelet-Experts Pooling for Ultrasound Lesion Segmentation (WACV 2027).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital@0;1&display=swap" rel="stylesheet">
+<style>
+@font-face { font-family: Montserrat; src: url(fonts/Montserrat-Regular.ttf); font-weight: 400; }
+@font-face { font-family: Montserrat; src: url(fonts/Montserrat-SemiBold.ttf); font-weight: 600; }
+:root {
+  --canvas: #FAFAF7; --ink: #242824; --muted: #434A45; --faint: #8A918B; --sage: #9BAE9A; --rule: #DCE0D9; --panel: #F1F2EE;
+  --accent: #386C65; --haar: #99533A; --db2: #3C6599; --db4: #7B5488;
+  --unet: #F0A04B; --unet-text: #A85F12; --mowe: #64D9C3; --mowe-text: #237D6E;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 400 17px/1.7 Montserrat, system-ui, sans-serif; }
+a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--sage); }
+a:hover { border-color: var(--accent); }
+.page { display: grid; grid-template-columns: [full-start] minmax(16px, 1fr) [page-start] minmax(0, 260px) [body-start] minmax(0, 680px) [body-end] minmax(0, 260px) [page-end] minmax(16px, 1fr) [full-end]; }
+.page > * { grid-column: body; }
+.page > .wide { grid-column: page; }
+header { padding: 72px 0 28px; }
+h1 { font-weight: 600; font-size: 40px; line-height: 1.2; margin: 0 0 22px; letter-spacing: -.01em; }
+h1 b { color: var(--accent); font-weight: 600; }
+.authors { margin: 0; }
+.authors span, .affil span { white-space: nowrap; }
+.affil { color: var(--muted); font-size: 15px; margin: 4px 0 18px; }
+.links { display: flex; flex-wrap: wrap; gap: 10px 22px; font-weight: 600; font-size: 15px; }
+.venue { color: var(--faint); font-size: 15px; }
+h2 { font-weight: 600; font-size: 26px; margin: 72px 0 6px; padding-top: 14px; border-top: 3px solid var(--accent); width: fit-content; }
+h3 { font-weight: 600; font-size: 16px; margin: 0 0 8px; }
+p { margin: 0 0 16px; }
+figure { margin: 28px 0 40px; }
+figcaption { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 14px auto 0; max-width: 680px; }
+.m { font-family: "STIX Two Text", serif; font-style: italic; font-size: 1.12em; white-space: nowrap; }
+.m sub, .m sup { font-size: .7em; }
+.m .r { font-style: normal; }
+.haar { color: var(--haar); } .db2 { color: var(--db2); } .db4 { color: var(--db4); }
+.u { color: var(--unet-text); font-weight: 600; } .w { color: var(--mowe-text); font-weight: 600; }
+button { font: inherit; font-size: 14px; color: var(--muted); background: none; border: 1px solid var(--rule); border-radius: 3px; padding: 3px 11px; cursor: pointer; }
+button:hover { border-color: var(--sage); color: var(--ink); }
+button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; background: #EEF4F1; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; color: var(--muted); margin: 0 0 12px; min-height: 30px; }
+.ctl .lab { margin-right: 4px; min-width: 64px; }
+canvas, img { display: block; }
+.sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: -1px; margin-right: 6px; }
+.lut { display: inline-block; width: 90px; height: 9px; border-radius: 2px; vertical-align: 0; margin: 0 6px; }
+.hint { color: var(--faint); font-size: 13px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* explorer */
+.explorer { display: grid; grid-template-columns: 170px minmax(0, 512px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.picker .ds { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.picker .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 16px; }
+.picker canvas { width: 100%; aspect-ratio: 1; cursor: pointer; outline: 1px solid transparent; outline-offset: 2px; }
+.picker canvas.on { outline: 2px solid var(--accent); }
+.stage { position: relative; width: 100%; aspect-ratio: 1; }
+.stage canvas, .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage svg { pointer-events: none; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 22px; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; vertical-align: 4px; margin-right: 6px; }
+.inspect { font-size: 14px; color: var(--muted); }
+.inspect h3 { font-size: 13px; color: var(--ink); }
+.levels { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 12px; margin-bottom: 22px; align-items: center; }
+.levels b { font-weight: 600; }
+.bars { display: grid; grid-template-columns: 44px 1fr 52px; gap: 6px 10px; align-items: center; }
+.bars .track { position: relative; height: 10px; background: linear-gradient(var(--rule), var(--rule)) center/1px 100% no-repeat; }
+.bars .bar { position: absolute; top: 0; height: 10px; border-radius: 1px; }
+.bars .v { text-align: right; }
+
+/* invertibility */
+.inv { display: grid; grid-template-columns: repeat(2, minmax(0, 300px)) 180px; gap: 24px; align-items: start; justify-content: center; }
+#invctl { justify-content: center; }
+#invctl .lab { min-width: 0; }
+.inv canvas { width: 100%; aspect-ratio: 1; }
+.inv .cap { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.inv .stat { font-size: 14px; color: var(--muted); }
+.inv .stat b { display: block; font-size: 28px; font-weight: 600; color: var(--ink); line-height: 1.2; }
+
+/* regions */
+h3.mh { font-size: 19px; margin: 34px 0 8px; } h3.mh span { color: var(--accent); }
+.regions { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 36px; align-items: start; }
+.regrows { display: grid; grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr)) minmax(0, 1fr) minmax(0, 1.1fr); gap: 8px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.regrows .hd { text-align: center; }
+.regrows canvas { width: 100%; aspect-ratio: 72 / 44; image-rendering: pixelated; }
+.regrows .crop { position: relative; } .regrows .crop svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.regrows .nm { grid-column: 1 / -1; margin-top: 10px; } .regrows .nm b { color: var(--ink); font-weight: 600; margin-right: 8px; }
+.regrows .row { display: contents; }
+.regrows .sh { font-size: 12px; line-height: 1.5; } .regrows .sh .stack { height: 12px; margin-bottom: 4px; }
+/* wavelets */
+.wav { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
+.bands { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.bands div { font-size: 13px; color: var(--muted); text-align: center; }
+.bands canvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; margin-bottom: 4px; }
+
+/* method */
+.method { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 36px; align-items: start; }
+#unet text { font: 400 12px Montserrat, sans-serif; fill: var(--muted); }
+#unet .blk { fill: #EEF0EB; stroke: var(--sage); stroke-width: 1; }
+#unet .lvl { cursor: pointer; }
+#unet .lvl:hover .blk, #unet .lvl.on .blk { stroke: var(--accent); stroke-width: 2; fill: #E3EEEA; }
+#unet .lvl.on text.n { fill: var(--accent); font-weight: 600; }
+#unet .arr { stroke: var(--muted); stroke-width: 1.3; fill: none; }
+#unet .g { stroke: var(--accent); stroke-dasharray: 4 3; stroke-width: 1.3; fill: none; }
+#unet rect.hl, #unet line.hl, #unet path.hl { stroke: var(--accent) !important; stroke-width: 2.6 !important; }
+#unet text.hl { fill: var(--accent); font-weight: 600; }
+.hl:is(canvas) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.xg { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; font-size: 13px; color: var(--muted); text-align: center; }
+.xg canvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; margin-bottom: 4px; }
+.levelpanel { display: grid; grid-template-columns: 44px repeat(4, minmax(0, 1fr)); gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.levelpanel canvas { width: 100%; aspect-ratio: 1; image-rendering: pixelated; }
+.levelpanel .hd { text-align: center; }
+.eqs { display: grid; grid-template-columns: auto auto; gap: 16px 28px; margin: 38px auto 10px; width: fit-content; max-width: 100%; align-items: baseline; }
+.eqs .h { font-weight: 600; color: var(--accent); font-size: 15px; }
+.eqs .m { white-space: normal; font-size: 1.22em; }
+.wh { position: relative; display: inline-block; }
+.wh::before { content: "^"; position: absolute; left: 0; right: 0; top: -.55em; text-align: center; font-style: normal; font-size: .8em; }
+.term { border-bottom: 1px dotted var(--sage); cursor: default; padding: 0 1px; }
+.term:hover, .term.hl { background: #E1EDE9; border-color: var(--accent); }
+.op { border-bottom: 1px dotted #C9B98F; cursor: help; padding: 0 1px; }
+.op:hover { background: #F4EDD9; }
+#tip { position: fixed; z-index: 10; max-width: 340px; background: #FFFFFE; border: 1px solid var(--rule); border-left: 3px solid #C9B98F; box-shadow: 0 6px 18px rgba(36, 40, 36, .10); padding: 10px 14px; font-size: 14px; line-height: 1.6; color: var(--ink); pointer-events: none; opacity: 0; transition: opacity .12s; }
+#tip.show { opacity: 1; }
+#tip .m { white-space: normal; }
+
+/* forcing */
+.force { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 36px; align-items: start; }
+.dicebars { display: grid; grid-template-columns: 90px 1fr 48px; gap: 9px 12px; align-items: center; font-size: 14px; }
+.dicebars .track { height: 9px; background: var(--rule); position: relative; border-radius: 1px; }
+.dicebars .bar { position: absolute; inset: 0 auto 0 0; border-radius: 1px; }
+.dicebars .v { text-align: right; }
+
+/* test set */
+.dstabs { margin-bottom: 18px; }
+.sets { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 40px; align-items: start; }
+.sets svg text { font: 400 12px Montserrat, sans-serif; fill: var(--muted); }
+.sets .pt { cursor: default; }
+.sets .ex { cursor: pointer; }
+.shares { display: grid; grid-template-columns: 70px repeat(3, minmax(0, 1fr)); gap: 8px 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.shares .hd { text-align: center; }
+.stack { display: flex; height: 20px; border-radius: 2px; overflow: hidden; }
+.stack span { display: block; height: 100%; }
+
+table { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; margin: 8px 0; }
+th { font-weight: 600; text-align: right; padding: 4px 14px; border-bottom: 1px solid var(--sage); }
+td { text-align: right; padding: 5px 14px; color: var(--muted); }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th.mw { color: var(--mowe-text); }
+td.b { color: var(--accent); font-weight: 600; }
+.results { display: grid; grid-template-columns: auto auto; grid-template-areas: "a b" "c b"; justify-content: center; gap: 40px 80px; align-items: start; margin-top: 20px; }
+.results > div:nth-child(1) { grid-area: a; } .results > div:nth-child(2) { grid-area: b; } .results > div:nth-child(3) { grid-area: c; }
+.results table { margin: 0; } .results th, .results td { white-space: nowrap; padding: 5px 12px; } .results th:first-child, .results td:first-child { padding-left: 0; }
+.results h3 { margin-bottom: 10px; }
+th.c { text-align: center; }
+pre { font: 13px/1.55 ui-monospace, monospace; background: var(--panel); padding: 16px 18px; overflow-x: auto; border-left: 3px solid var(--sage); }
+footer { color: var(--faint); font-size: 13px; padding: 48px 0 64px; }
+
+@media (max-width: 1100px) {
+  .page { grid-template-columns: [full-start] 16px [page-start body-start] minmax(0, 1fr) [body-end page-end] 16px [full-end]; }
+  .explorer { grid-template-columns: minmax(0, 1fr); }
+  .picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .picker .row { gap: 4px; }
+  .method, .force, .wav, .sets, .regions { grid-template-columns: minmax(0, 1fr); }
+  .results { grid-template-columns: minmax(0, 1fr); grid-template-areas: "a" "b" "c"; overflow-x: auto; }
+  .regions .stage { max-width: 340px; }
+  .inv { grid-template-columns: 1fr 1fr; }
+  .inv .stat { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  h1 { font-size: 28px; }
+  .affil span { white-space: normal; }
+  .eqs { grid-template-columns: 1fr; gap: 2px; }
+  .eqs .h { margin-top: 12px; }
+}
+</style>
+</head>
+<body>
+<div id="tip"></div>
+<div class="page">
+
+<header>
+  <div class="venue">WACV 2027</div>
+  <h1><b>MoWE</b>: Spatially Adaptive Mixture-of-Wavelet-Experts Pooling for Ultrasound Lesion Segmentation</h1>
+  <p class="authors"><span>Reaz Hassan Joarder¹</span> · <span>Sidratul Tanzila Tasmi²</span> · <span>Alif Arshad Bakshi¹</span> · <span>Md. Bakhtiar Hasan¹</span> · <span>Md Hasanul Kabir¹</span></p>
+  <p class="affil"><span>¹ Islamic University of Technology, Bangladesh</span> &nbsp;&nbsp; <span>² United International University, Bangladesh</span></p>
+  <div class="links"><a href="https://arxiv.org/pdf/2610.25074">Paper</a><a href="https://github.com/Ssshanto/MoWE">Code</a><a href="poster.pdf">Poster</a><a href="#cite">BibTeX</a></div>
+</header>
+
+<figure class="wide">
+  <div class="explorer">
+    <div class="picker" id="picker"></div>
+    <div>
+      <div class="ctl" id="viewctl"><span class="lab">Overlay</span></div>
+      <div class="ctl" id="subctl"></div>
+      <div class="stage" id="stage">
+        <canvas id="main" width="512" height="512"></canvas>
+        <svg id="outl" viewBox="0 0 256 256"></svg>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="inspect" id="inspect"></div>
+  </div>
+  <figcaption>MoWE's choice of wavelet at each level, on test images from BUSI, BUS-UCLM and TN3K.</figcaption>
+</figure>
+
+<p>A U-Net halves the resolution of its features four times. Max-pooling does this by keeping the largest of every 2 × 2 values and dropping the other three. It applies the same rule everywhere: to speckle, to layered tissue and to the lesion boundary.</p>
+<h2>Motivation</h2>
+<h3 class="mh"><span>1.</span> Wavelet downsampling is invertible</h3>
+<p>A discrete wavelet transform (DWT) also halves the resolution, but splits the input into four bands: a coarse band LL and three detail bands LH, HL and HH. The inverse transform (IDWT) rebuilds the input from these bands.</p>
+<figure class="wide">
+  <div class="ctl" id="invctl"><span class="lab">Keep</span></div>
+  <div class="inv">
+    <div><canvas id="invrec" width="256" height="256"></canvas><div class="cap" id="invcap"></div></div>
+    <div><canvas id="inverr" width="256" height="256"></canvas><div class="cap">Error <span class="lut" id="errlut"></span> 0 to 64</div></div>
+    <div class="stat" id="invstat"></div>
+  </div>
+  <figcaption>Max-pooling keeps one value per 2 × 2 window, shown here repeated to full size. LL alone comes closer, and all four bands give the image back up to rounding.</figcaption>
+</figure>
+<h3 class="mh"><span>2.</span> Pooling should adapt to local structure</h3>
+<p>One ultrasound image holds regions with very different structure. Layered tissue near the skin has fine, oriented texture. The lesion boundary is a high-contrast edge. Deep tissue has a low signal and few edges. The three wavelets respond differently to each region, and the router of a trained MoWE network picks different wavelets for them.</p>
+<figure class="wide">
+  <div class="regions">
+    <div class="stage" id="regscan"><canvas id="regimg" width="512" height="512"></canvas><svg id="regsvg" viewBox="0 0 256 256"></svg></div>
+    <div class="regrows" id="regrows"></div>
+  </div>
+  <figcaption>The first BUSI example. Detail magnitude <span class="lut lutmag"></span> per wavelet, the level-1 routing of MoWE, and the share of each wavelet; for the lesion, only positions inside the outline count.</figcaption>
+</figure>
+<p>MoWE replaces each pooling step with a DWT and lets a router choose among three wavelets, <span class="haar">Haar</span>, <span class="db2">db2</span> and <span class="db4">db4</span>, at every position of every level.</p>
+
+<h2>Three wavelets</h2>
+<p>Haar is the shortest wavelet, with 2 taps. It reacts to sudden jumps in brightness. db4 has 8 taps and averages over a wider window: it smooths out speckle, but it also smears an edge across a few pixels. db2, with 4 taps, falls in between.</p>
+<figure>
+  <div class="wav">
+    <div>
+      <div class="ctl" id="wavctl"></div>
+      <svg id="psi" viewBox="0 0 220 120" width="100%"></svg>
+    </div>
+    <div class="bands" id="bands"></div>
+  </div>
+  <figcaption>The wavelet ψ and one DWT level of the selected image, coloured by magnitude <span class="lut lutmag"></span>.</figcaption>
+</figure>
+
+<h2>Method</h2>
+<p>MoWE swaps each of the four pooling layers of a U-Net for a routed DWT. At level <span class="m">l</span>, a 3 × 3 convolution gives each wavelet a score at every position of <span class="m">X<sub>l</sub></span>, and we average the scores down to the band grid. A small MLP looks at the whole feature map and adds one bias per wavelet. Each position then takes the wavelet with the highest score, which gives the one-hot routing map <span class="m">G<sub>l</sub></span>.</p>
+<p>We run all three wavelets on <span class="m">X<sub>l</sub></span>, and <span class="m">G<sub>l</sub></span> decides whose LL band moves on to the next level. The detail bands wait for the decoder. Each wavelet scales its own LH, HL and HH with a learned gain per channel, <span class="m">σ(Θ)</span>. On the way back up, every wavelet runs its IDWT on the decoder's LL and its own detail bands, and the same <span class="m">G<sub>l</sub></span> picks between the results. The decoder has no router; it reuses the encoder's choices.</p>
+<figure class="wide">
+  <div class="method">
+    <div>
+      <svg id="unet" viewBox="0 0 380 330" width="100%"></svg>
+      <div class="xg">
+        <div><canvas id="lpX" width="128" height="128" data-t="X"></canvas><span class="m">X<sub>l</sub></span></div>
+        <div><canvas id="lpG" width="128" height="128" data-t="G"></canvas><span class="m">G<sub>l</sub></span></div>
+      </div>
+    </div>
+    <div class="levelpanel" id="levelpanel"></div>
+  </div>
+  <div class="eqs">
+    <div class="h">Router</div>
+    <div class="m"><span class="term" data-t="G">G<sub>l</sub></span> = <span class="r op" data-tip="onehot">onehot</span>( <span class="r op" data-tip="pool">AvgPool<sub>2</sub></span>(<span class="r op" data-tip="conv">Conv<sub>3×3</sub></span> <span class="term" data-t="X">X<sub>l</sub></span>) + <span class="op" data-tip="lambda">λ</span> <span class="r op" data-tip="mlp">MLP</span>(<span class="term op" data-t="X" data-tip="gap">X̄<sub>l</sub></span>) )</div>
+    <div class="h">Encoder</div>
+    <div class="m"><span class="term" data-t="LL"><span class="wh">LL</span><sub>l</sub></span> = <span class="r op" data-tip="bn">BN</span>( Σ<sub>k</sub> <span class="term" data-t="G">G<sub>l</sub><sup>(k)</sup></span> <span class="op" data-tip="odot">⊙</span> <span class="term op" data-t="LL" data-tip="dwt">LL<sub>l</sub><sup>(k)</sup></span> )</div>
+    <div class="h">Detail adapter</div>
+    <div class="m"><span class="term" data-t="A">A<sub>l</sub><sup>(k)</sup></span>(D) = <span class="op" data-tip="sigma">σ(Θ<sub>l</sub><sup>(k)</sup>)</span> ⊙ D, &nbsp; <span class="term op" data-t="A" data-tip="dwt">D = (LH, HL, HH)<sub>l</sub><sup>(k)</sup></span></div>
+    <div class="h">Decoder</div>
+    <div class="m"><span class="term" data-t="U">Û<sub>l</sub></span> = Σ<sub>k</sub> <span class="r op" data-tip="up">Up</span>(<span class="term" data-t="G">G<sub>l</sub><sup>(k)</sup></span>) ⊙ <span class="term op" data-t="U" data-tip="idwt"><span class="r">IDWT</span><sub>k</sub></span>( <span class="op" data-tip="lldec">LL<sub>l</sub><sup>dec</sup></span>, <span class="term" data-t="A">A<sub>l</sub><sup>(k)</sup>(D<sub>l</sub><sup>(k)</sup>)</span> )</div>
+  </div>
+  <figcaption>Per level: the input <span class="m">X<sub>l</sub></span>, its routing map <span class="m">G<sub>l</sub></span>, and the bands of each wavelet, faded where the router chose another one. Feature maps are mean absolute activations.</figcaption>
+</figure>
+
+<h2>Which wavelet does the prediction need?</h2>
+<p>To measure how much the prediction depends on each wavelet, we remove one wavelet from the router's options and run the network again; wherever that wavelet had won, the router falls back to its second choice. The drop in the lesion logit, <span class="m">Δ<sub>k</sub></span> = logit(routed) − logit(without wavelet k), is the effect of wavelet k at each pixel. The <i>Effect</i> overlay at the top shows <span class="m">Δ<sub>k</sub></span> for each wavelet, or the wavelet with the largest positive drop.</p>
+<p>A second test forces one wavelet at all four levels. The weights stay the same, so this tests the trained MoWE network with its router switched off. Networks trained with a single wavelet appear separately in the results.</p>
+<figure class="wide">
+  <div class="force">
+    <div>
+      <div class="ctl" id="forcectl"></div>
+      <div class="stage"><canvas id="fimg" width="512" height="512"></canvas><svg id="foutl" viewBox="0 0 256 256"></svg></div>
+    </div>
+    <div>
+      <h3 id="fname"></h3>
+      <div class="dicebars num" id="dicebars"></div>
+    </div>
+  </div>
+  <figcaption>Dice (%) on the selected image. White is the reference outline.</figcaption>
+</figure>
+
+<h2>Across the test set</h2>
+<p>The scatter shows every test image with a lesion. On BUSI, MoWE gains more than 20 Dice points over U-Net on 14 images and loses more than 20 on 2; on BUS-UCLM the counts are 8 and 4. On TN3K, large gains and losses are about balanced.</p>
+<p>Switching the router off lowers the mean Dice on every dataset, most on BUS-UCLM, where db4 alone falls to 31.1. At levels 2 and 3 the router rarely picks db4 within 4 pixels of the lesion boundary (3 to 16% of positions) and uses it more in the background (7 to 35%).</p>
+<figure class="wide">
+  <div class="ctl dstabs" id="dsctl"><span class="lab">Dataset</span></div>
+  <div class="sets">
+    <div>
+      <h3>Dice per image (%)</h3>
+      <svg id="scatter" viewBox="0 0 380 392" width="100%"></svg>
+    </div>
+    <div>
+      <h3>Mean Dice with the router switched off (%)</h3>
+      <svg id="routeroff" viewBox="0 0 560 170" width="100%"></svg>
+      <h3 style="margin-top:26px">Selected wavelet by region</h3>
+      <div class="shares" id="shares"></div>
+    </div>
+  </div>
+  <figcaption>One point per test image; above the diagonal, MoWE wins. Rings mark the examples at the top. The boundary band is everything within 4 px of the reference outline. One trained model per dataset.</figcaption>
+</figure>
+
+<h2>Results</h2>
+<div class="wide results">
+  <div>
+    <h3>U-Net and U-Net + MoWE</h3>
+    <table>
+      <tr><th></th><th colspan="2" class="c">Dice (%) ↑</th><th colspan="2" class="c">HD95 (px) ↓</th></tr>
+      <tr><th></th><th>U-Net</th><th class="mw">+ MoWE</th><th>U-Net</th><th class="mw">+ MoWE</th></tr>
+      <tr><td>BUSI</td><td>72.59</td><td class="b">74.55</td><td>47.01</td><td class="b">43.49</td></tr>
+      <tr><td>BUS-UCLM</td><td>73.48</td><td class="b">74.48</td><td>43.53</td><td class="b">39.63</td></tr>
+      <tr><td>TN3K</td><td>79.73</td><td class="b">81.19</td><td>32.92</td><td class="b">29.90</td></tr>
+    </table>
+  </div>
+  <div>
+    <h3>Routed and fixed wavelets (BUSI)</h3>
+    <table>
+      <tr><th></th><th>Dice ± SD (%) ↑</th><th>HD95 ± SD (px) ↓</th></tr>
+      <tr><td>Max-pool</td><td>72.59 ± 1.51</td><td>47.01 ± 3.65</td></tr>
+      <tr><td class="haar">Haar</td><td>73.47 ± 2.19</td><td class="b">41.66 ± 2.19</td></tr>
+      <tr><td class="db2">db2</td><td>73.76 ± 2.39</td><td>41.95 ± 2.77</td></tr>
+      <tr><td class="db4">db4</td><td>73.69 ± 2.86</td><td>44.01 ± 3.57</td></tr>
+      <tr><td style="color:var(--mowe-text)">MoWE</td><td class="b">74.55 ± 1.66</td><td>43.49 ± 3.01</td></tr>
+    </table>
+  </div>
+  <div>
+    <h3>Cost</h3>
+    <table>
+      <tr><th></th><th>Params (M) ↓</th><th>GFLOPs ↓</th><th>Latency (ms) ↓</th></tr>
+      <tr><td>U-Net</td><td>31.04</td><td class="b">96.18</td><td class="b">5.37</td></tr>
+      <tr><td style="color:var(--mowe-text)">+ MoWE</td><td class="b">29.04</td><td>96.45</td><td>17.24</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 id="cite">Citation</h2>
+<pre>@inproceedings{joarder2027mowe,
+  title     = {{MoWE}: Spatially Adaptive Mixture-of-Wavelet-Experts Pooling for Ultrasound Lesion Segmentation},
+  author    = {Joarder, Reaz Hassan and Tasmi, Sidratul Tanzila and Bakshi, Alif Arshad
+               and Hasan, Md. Bakhtiar and Kabir, Md Hasanul},
+  booktitle = {Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision (WACV)},
+  year      = {2027}
+}</pre>
+
+<footer>Montserrat is used under the SIL Open Font License (<a href="fonts/OFL.txt">OFL</a>).</footer>
+</div>
+
+<script src="data/cases.js"></script>
+<script>
+const W = ["Haar", "db2", "db4"], WC = ["#99533A", "#3C6599", "#7B5488"];
+const MAP = [[196, 120, 88], [82, 128, 190], [150, 108, 170]];
+const POS = [31, 138, 112], NEG = [194, 80, 74];
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, parent) => { const e = document.createElement(tag); for (const k in attrs) k === "text" ? e.textContent = attrs[k] : e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const svgEl = (tag, attrs, parent) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const loadImg = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const S = { cur: 0, view: "route", level: 0, eff: -1, wav: 0, mlevel: 0, force: "pm", hover: null, inv: 0, ds: "BUSI" };
+const cache = {};
+
+function makeLut(stops) {
+  const c = stops.map(hex), lut = [];
+  for (let i = 0; i < 256; i++) { const t = i / 255 * (c.length - 1), j = Math.min(c.length - 2, Math.floor(t)), f = t - j; lut.push(c[j].map((v, q) => Math.round(v + (c[j + 1][q] - v) * f))); }
+  return lut;
+}
+const MAG = makeLut(["#FAFAF7", "#EEDFAE", "#A7CF9C", "#3E9C8F", "#2B5F84", "#28285A"]);
+const ERR = makeLut(["#FAFAF7", "#F6D68B", "#E48A4E", "#B2414A", "#5B1E44"]);
+const cssLut = lut => `linear-gradient(90deg, ${[0, 64, 128, 192, 255].map(i => `rgb(${lut[i]})`).join(",")})`;
+document.querySelectorAll(".lutmag").forEach(e => e.style.background = cssLut(MAG));
+$("errlut").style.background = cssLut(ERR);
+
+function pixels(src, sx = 0, sy = 0, w = src.width, h = src.height) {
+  const cv = el("canvas", { width: w, height: h }), cx = cv.getContext("2d");
+  cx.drawImage(src, sx, sy, w, h, 0, 0, w, h); return cx.getImageData(0, 0, w, h);
+}
+function colorize(src, sx, sy, w, h, lut) {
+  const im = pixels(src, sx, sy, w, h), cv = el("canvas", { width: w, height: h });
+  for (let j = 0; j < w * h; j++) { const c = lut[im.data[4 * j]]; im.data[4 * j] = c[0]; im.data[4 * j + 1] = c[1]; im.data[4 * j + 2] = c[2]; }
+  cv.getContext("2d").putImageData(im, 0, 0); return cv;
+}
+function mapCanvas(n, colorOf) {
+  const cv = el("canvas", { width: n, height: n }), cx = cv.getContext("2d"), im = cx.createImageData(n, n);
+  for (let j = 0; j < n * n; j++) { const col = colorOf(j); if (col) im.data.set(col, 4 * j); }
+  cx.putImageData(im, 0, 0); return cv;
+}
+function paint(cv, src, smooth = false) { const cx = cv.getContext("2d"); cx.imageSmoothingEnabled = smooth; cx.clearRect(0, 0, cv.width, cv.height); cx.drawImage(src, 0, 0, cv.width, cv.height); return cx; }
+
+async function caseData(i) {
+  if (cache[i]) return cache[i];
+  const c = CASES[i], dir = `data/${c.id}/`;
+  const [img, drop, dwt, recon, ...lv] = await Promise.all(["img", "drop", "dwt", "recon", 0, 1, 2, 3].flatMap(n => typeof n === "number" ? [`enc${n}`, `sub${n}`] : [n]).map(n => loadImg(dir + n + ".png")));
+  const px = pixels(drop).data;
+  const d = [0, 1, 2].map(k => Float32Array.from({ length: 65536 }, (_, j) => (px[4 * j + k] - 128) / 127 * c.scale));
+  const winner = new Uint8Array(65536);
+  for (let j = 0; j < 65536; j++) { let b = 0, v = 0; for (let k = 0; k < 3; k++) if (d[k][j] > v) { v = d[k][j]; b = k + 1; } winner[j] = b; }
+  const enc = [0, 2, 4, 6].map(j => lv[j]), sub = [1, 3, 5, 7].map(j => lv[j]);
+  const n = l => 128 >> l;
+  return cache[i] = { c, img, recon, d, winner, gates: c.gates.map(bytes), imgpx: pixels(img).data,
+    encC: enc.map((e, l) => colorize(e, 0, 0, 2 * n(l), 2 * n(l), MAG)),
+    subC: sub.map((s, l) => [0, 1, 2].map(k => [0, 1, 2, 3].map(j => colorize(s, j * n(l), k * n(l), n(l), n(l), MAG)))),
+    dwtC: [0, 1, 2].map(k => [0, 1, 2, 3].map(j => colorize(dwt, j * 128, k * 128, 128, 128, MAG))) };
+}
+
+function drawOutlines(svg, c, keys) {
+  svg.innerHTML = "";
+  for (const [k, color, w] of keys)
+    for (const poly of c.contours[k]) {
+      const pts = poly.map(p => p.join(",")).join(" ");
+      svgEl("polygon", { points: pts, fill: "none", stroke: "#242824", "stroke-width": w + 1.1, "stroke-linejoin": "round", opacity: .5 }, svg);
+      svgEl("polygon", { points: pts, fill: "none", stroke: color, "stroke-width": w, "stroke-linejoin": "round" }, svg);
+    }
+}
+const onBtns = (id, test) => document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", test(b.dataset.v)));
+function buttons(id, items, act) { items.forEach(([v, t]) => { const b = el("button", { text: t }, $(id)); b.dataset.v = v; b.onclick = () => act(v); }); }
+
+/* ---------- explorer ---------- */
+function buildPicker() {
+  const P = $("picker"); let ds = null, row;
+  CASES.forEach((c, i) => {
+    if (c.ds !== ds) { ds = c.ds; const g = el("div", {}, P); el("div", { class: "ds", text: ds }, g); row = el("div", { class: "row" }, g); }
+    const cv = el("canvas", { width: 96, height: 96, title: `${c.ds} ${c.name}` }, row);
+    loadImg(`data/${c.id}/img.png`).then(im => cv.getContext("2d").drawImage(im, 0, 0, 96, 96));
+    cv.onclick = () => select(i);
+  });
+  buttons("viewctl", [["route", "Routing"], ["effect", "Effect"], ["none", "Image"]], v => { S.view = v; renderMain(); });
+  const st = $("stage");
+  const pos = e => { const r = st.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map(v => Math.max(0, Math.min(255, Math.floor(v * 256)))); };
+  st.onmousemove = e => { S.hover = pos(e); renderMain(true); };
+  st.onmouseleave = () => { S.hover = null; renderMain(true); };
+  st.addEventListener("touchmove", e => { e.preventDefault(); S.hover = pos(e.touches[0]); renderMain(true); }, { passive: false });
+}
+function subControls() {
+  const C = $("subctl"); C.innerHTML = "";
+  if (S.view === "route") { el("span", { class: "lab", text: "Level" }, C); buttons("subctl", ["1", "2", "3", "4"].map((t, l) => [l, t]), v => { S.level = +v; renderMain(); }); onBtns("subctl", v => +v === S.level); }
+  if (S.view === "effect") { el("span", { class: "lab", text: "Show" }, C); buttons("subctl", [[-1, "Strongest"], [0, "Δ Haar"], [1, "Δ db2"], [2, "Δ db4"]], v => { S.eff = +v; renderMain(); }); onBtns("subctl", v => +v === S.eff); }
+}
+function legend() {
+  const out = [`<span><i style="border-color:#fff"></i>Reference</span><span><i style="border-color:var(--unet)"></i>U-Net</span><span><i style="border-color:var(--mowe)"></i>U-Net + MoWE</span>`];
+  if (S.view === "route" || (S.view === "effect" && S.eff < 0)) out.unshift(W.map((w, k) => `<span><span class="sw" style="background:rgb(${MAP[k]})"></span>${w}</span>`).join(""));
+  if (S.view === "effect" && S.eff >= 0) out.unshift(`<span>Δ<sub>${W[S.eff]}</sub> <span class="lut" style="background:linear-gradient(90deg,rgb(${NEG}),#FAFAF7,rgb(${POS}))"></span> lowers · raises lesion logit</span>`);
+  $("legend").innerHTML = out.join("");
+}
+let mainLayer = null;
+async function renderMain(hoverOnly) {
+  const D = await caseData(S.cur), c = D.c;
+  if (!hoverOnly || !mainLayer) {
+    onBtns("viewctl", v => v === S.view); subControls(); legend();
+    document.querySelectorAll("#picker canvas").forEach((cv, i) => cv.classList.toggle("on", i === S.cur));
+    const n = 128 >> S.level;
+    if (S.view === "route") mainLayer = mapCanvas(n, j => [...MAP[D.gates[S.level][j]], 125]);
+    else if (S.view === "effect" && S.eff < 0) mainLayer = mapCanvas(256, j => D.winner[j] && [...MAP[D.winner[j] - 1], 150]);
+    else if (S.view === "effect") mainLayer = mapCanvas(256, j => { const v = D.d[S.eff][j] / c.scale, a = Math.min(1, Math.abs(v)); return [...(v > 0 ? POS : NEG), Math.round(230 * Math.sqrt(a))]; });
+    else mainLayer = null;
+    drawOutlines($("outl"), c, [["gt", "#ffffff", 1.1], ["pu", "#F0A04B", 1.3], ["pm", "#64D9C3", 1.3]]);
+  }
+  const cx = paint($("main"), D.img, true);
+  if (mainLayer) { cx.imageSmoothingEnabled = S.view !== "route"; cx.drawImage(mainLayer, 0, 0, 512, 512); }
+  let html = `<h3>${c.ds} · ${c.name}</h3><p>Dice <span class="u">${c.dice[0]}</span> → <span class="w">${c.dice[1]}</span> %</p>`;
+  if (S.hover) {
+    const [x, y] = S.hover, j = y * 256 + x;
+    const cell = S.view === "route" ? 4 << S.level : 2, x0 = Math.floor(x * 2 / cell) * cell, y0 = Math.floor(y * 2 / cell) * cell, h = cell / 2;
+    cx.strokeStyle = "rgba(250,250,247,.55)"; cx.lineWidth = 1; cx.beginPath();
+    cx.moveTo(0, y0 + h); cx.lineTo(x0 - 6, y0 + h); cx.moveTo(x0 + cell + 6, y0 + h); cx.lineTo(512, y0 + h);
+    cx.moveTo(x0 + h, 0); cx.lineTo(x0 + h, y0 - 6); cx.moveTo(x0 + h, y0 + cell + 6); cx.lineTo(x0 + h, 512); cx.stroke();
+    cx.strokeStyle = "rgba(250,250,247,.95)"; cx.strokeRect(x0 - .5, y0 - .5, cell + 1, cell + 1);
+    html += `<h3>Selected wavelet at (${x}, ${y})</h3><div class="levels">` + D.gates.map((g, l) => {
+      const n = 128 >> l, k = g[(y >> (l + 1)) * n + (x >> (l + 1))];
+      return `<span>Level ${l + 1}</span><span class="hint">${n} × ${n}</span><b style="color:${WC[k]}"><span class="sw" style="background:rgb(${MAP[k]})"></span>${W[k]}</b>`;
+    }).join("") + `</div><h3>Effect on the lesion logit, Δ<sub>k</sub></h3><div class="bars num">`;
+    html += D.d.map((dk, k) => { const v = dk[j], w = Math.min(50, Math.abs(v) / c.scale * 50);
+      return `<span style="color:${WC[k]}">${W[k]}</span><span class="track"><span class="bar" style="background:rgb(${v >= 0 ? POS : NEG});left:${v >= 0 ? 50 : 50 - w}%;width:${w}%"></span></span><span class="v">${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(2)}</span>`; }).join("") + `</div>`;
+  } else html += `<p class="hint">Hover the image.</p>`;
+  $("inspect").innerHTML = html;
+}
+
+/* ---------- invertibility ---------- */
+const INV = [["Max-pool", "Max-pool, 1 of 4 values"], ["LL only, Haar", "Haar LL band only"], ["LL only, db2", "db2 LL band only"], ["LL only, db4", "db4 LL band only"], ["All four bands", "Haar IDWT of all four bands"]];
+function buildInv() { buttons("invctl", INV.map(([t], i) => [i, t]), v => { S.inv = +v; renderInv(); }); }
+async function renderInv() {
+  const D = await caseData(S.cur), c = D.c, i = S.inv;
+  onBtns("invctl", v => +v === i);
+  const rec = i < 4 ? pixels(D.recon, i * 256, 0, 256, 256).data : D.imgpx;
+  paint($("invrec"), i < 4 ? mapCanvas(256, j => [rec[4 * j], rec[4 * j], rec[4 * j], 255]) : D.img);
+  paint($("inverr"), mapCanvas(256, j => ERR[Math.min(255, Math.round(Math.abs(rec[4 * j] - D.imgpx[4 * j]) * 4))].concat(255)));
+  $("invcap").textContent = INV[i][1];
+  $("invstat").innerHTML = i < 4 ? `RMSE <b class="num">${c.rmse[i].toFixed(1)}</b> gray levels (0 to 255)` : `Max. error <b class="num">${(c.err[0] * 255).toExponential(0).replace("e-", " × 10<sup>−").concat("</sup>")}</b> gray levels: floating-point rounding`;
+}
+
+/* ---------- wavelets ---------- */
+function buildWav() {
+  buttons("wavctl", W.map((w, k) => [k, w]), v => { S.wav = +v; renderWav(); });
+  ["LL", "LH", "HL", "HH"].forEach(t => { const d = el("div", {}, $("bands")); el("canvas", { width: 128, height: 128 }, d); el("span", { text: t }, d); });
+}
+async function renderWav() {
+  const D = await caseData(S.cur), k = S.wav;
+  onBtns("wavctl", v => +v === k);
+  document.querySelectorAll("#bands canvas").forEach((cv, j) => paint(cv, D.dwtC[k][j]));
+  const [xs, ys] = PSI[["haar", "db2", "db4"][k]], svg = $("psi"); svg.innerHTML = "";
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), ym = Math.max(...ys.map(Math.abs));
+  const X = x => 10 + (x - x0) / (x1 - x0) * 200, Y = y => 60 - y / ym * 48;
+  svgEl("line", { x1: 4, x2: 216, y1: 60, y2: 60, stroke: "#DCE0D9" }, svg);
+  const pts = k === 0 ? [[0, 0], [0, 1], [.5, 1], [.5, -1], [1, -1], [1, 0]] : xs.map((x, i) => [x, ys[i]]);
+  svgEl("polyline", { points: pts.map(([x, y]) => `${X(x)},${Y(y)}`).join(" "), fill: "none", stroke: WC[k], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  svgEl("text", { x: 214, y: 114, "text-anchor": "end", fill: "#8A918B", "font-size": 12, "font-family": "Montserrat" }, svg).textContent = `${[2, 4, 8][k]} taps`;
+}
+
+/* ---------- method ---------- */
+const TIPS = {
+  onehot: `<span class="m"><span class="r">onehot</span>(z)<sup>(k)</sup> = 1</span> if <span class="m">k = <span class="r">argmax</span><sub>j</sub> z<sup>(j)</sup></span>, else 0.`,
+  pool: `<span class="m"><span class="r">AvgPool</span><sub>2</sub>(s)(i, j) = ¼ Σ<sub>a, b ∈ {0, 1}</sub> s(2i + a, 2j + b)</span>. Brings the scores from <span class="m">H × W</span> to the band grid <span class="m">H/2 × W/2</span>.`,
+  conv: `3 × 3 convolution from <span class="m">C<sub>l</sub></span> channels to 3 scores, one per wavelet.`,
+  lambda: `<span class="m">λ = 0.5</span>: weight of the image-level bias.`,
+  mlp: `<span class="m"><span class="r">MLP</span>(v) = W<sub>2</sub> <span class="r">SiLU</span>(W<sub>1</sub> v)</span>, from <span class="m">C<sub>l</sub></span> to <span class="m">C<sub>l</sub>/8</span> to 3. Adds the same bias at every position.`,
+  gap: `Global average pooling: <span class="m">X̄<sub>l</sub> = (1/HW) Σ<sub>i, j</sub> X<sub>l</sub>(i, j)</span>, one value per channel.`,
+  bn: `Batch normalization per channel: <span class="m">γ (x − μ) / √(σ² + ε) + β</span>.`,
+  odot: `Element-wise product; <span class="m">G<sub>l</sub><sup>(k)</sup></span> is shared by all channels.`,
+  dwt: `One level of the 2-D DWT with wavelet <span class="m">k</span>, low-pass filter <span class="m">h<sub>k</sub></span> and high-pass filter <span class="m">g<sub>k</sub></span> (2, 4 or 8 taps):<br><span class="m">LL = ↓<sub>2</sub>((h<sub>k</sub> ⊗ h<sub>k</sub>) ∗ X)</span>, <span class="m">LH = ↓<sub>2</sub>((h<sub>k</sub> ⊗ g<sub>k</sub>) ∗ X)</span>,<br><span class="m">HL = ↓<sub>2</sub>((g<sub>k</sub> ⊗ h<sub>k</sub>) ∗ X)</span>, <span class="m">HH = ↓<sub>2</sub>((g<sub>k</sub> ⊗ g<sub>k</sub>) ∗ X)</span>.`,
+  sigma: `<span class="m">σ(t) = 1 / (1 + e<sup>−t</sup>)</span>. <span class="m">Θ<sub>l</sub><sup>(k)</sup></span> holds one value per channel and band, initialised to 2.2 (<span class="m">σ ≈ 0.90</span>).`,
+  up: `Nearest-neighbour upsampling by 2, from the band grid to the IDWT output grid.`,
+  idwt: `Inverse 2-D DWT with wavelet <span class="m">k</span>: <span class="m"><span class="r">IDWT</span><sub>k</sub>(<span class="r">DWT</span><sub>k</sub>(X)) = X</span>.`,
+  lldec: `The decoder feature from the level below, mapped to <span class="m">C<sub>l</sub></span> channels by a 1 × 1 convolution.`,
+};
+function buildTips() {
+  const tip = $("tip");
+  document.querySelectorAll("[data-tip]").forEach(t => {
+    t.addEventListener("mouseenter", () => {
+      tip.innerHTML = TIPS[t.dataset.tip]; const r = t.getBoundingClientRect();
+      tip.style.left = Math.max(8, Math.min(innerWidth - 356, r.left)) + "px"; tip.style.top = (r.bottom + 8) + "px"; tip.classList.add("show");
+    });
+    t.addEventListener("mouseleave", () => tip.classList.remove("show"));
+  });
+  addEventListener("scroll", () => tip.classList.remove("show"), { passive: true });
+}
+function buildUnet() {
+  const s = $("unet"), sz = [128, 64, 32, 16], ch = [64, 128, 256, 512];
+  const mk = svgEl("marker", { id: "ah", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" }, svgEl("defs", {}, s));
+  svgEl("path", { d: "M0,0 L8,4 L0,8 z", fill: "#434A45" }, mk);
+  const lx = 30, rx = 260, y0 = 22, dy = 66, bw = 80, bh = 30;
+  for (let l = 0; l <= 4; l++) {
+    const y = y0 + l * dy;
+    if (l < 4) {
+      const g = svgEl("g", { class: "lvl", "data-l": l }, s);
+      svgEl("rect", { class: "blk", x: lx, y, width: bw, height: bh, rx: 3, "data-t": "X" }, g);
+      svgEl("rect", { class: "blk", x: rx, y, width: bw, height: bh, rx: 3, "data-t": "U" }, g);
+      svgEl("text", { class: "n", x: lx + bw / 2, y: y + 19, "text-anchor": "middle" }, g).textContent = `X${"₁₂₃₄"[l]}`;
+      svgEl("text", { class: "n", x: rx + bw / 2, y: y + 19, "text-anchor": "middle" }, g).textContent = `Û${"₁₂₃₄"[l]}`;
+      svgEl("text", { x: lx - 4, y: y + 19, "text-anchor": "end", "font-size": 10 }, s).textContent = ch[l];
+      svgEl("line", { class: "arr", x1: lx + 30, y1: y + bh, x2: lx + 30, y2: y + dy - 2, "marker-end": "url(#ah)", "data-t": "LL" }, s);
+      svgEl("text", { x: lx + 36, y: y + bh + 22, "data-t": "LL" }, s).textContent = "DWT";
+      svgEl("line", { class: "arr", x1: rx + 50, y1: y + dy, x2: rx + 50, y2: y + bh + 2, "marker-end": "url(#ah)", "data-t": "U" }, s);
+      svgEl("text", { x: rx + 56, y: y + bh + 22, "data-t": "U" }, s).textContent = "IDWT";
+      svgEl("path", { class: "g", d: `M${lx + bw},${y + bh + 14} L${rx + 50},${y + bh + 14}`, "data-t": "G" }, s);
+      svgEl("text", { x: 195, y: y + bh + 10, "text-anchor": "middle", "data-t": "G" }, s).textContent = `G${"₁₂₃₄"[l]}  ${sz[l]} × ${sz[l]}`;
+      svgEl("path", { class: "arr", d: `M${lx + bw},${y + 10} L${rx - 2},${y + 10}`, "marker-end": "url(#ah)", "stroke-dasharray": "1 3", "data-t": "A" }, s);
+      svgEl("text", { x: 190, y: y + 5, "text-anchor": "middle", "data-t": "A" }, s).textContent = "A(LH, HL, HH)";
+      g.onclick = () => { S.mlevel = l; renderLevel(); };
+    } else {
+      svgEl("rect", { class: "blk", x: lx, y, width: rx + bw - lx, height: bh, rx: 3 }, s);
+      svgEl("text", { x: 185, y: y + 19, "text-anchor": "middle" }, s).textContent = "1024 × 16 × 16";
+    }
+  }
+  const lp = $("levelpanel");
+  el("span", {}, lp); ["LL", "LH", "HL", "HH"].forEach(t => el("span", { class: "hd", text: t }, lp));
+  W.forEach((w, k) => {
+    el("span", { text: w, style: `color:${WC[k]};font-weight:600` }, lp);
+    [0, 1, 2, 3].forEach(j => el("canvas", { width: 128, height: 128, "data-k": k, "data-j": j, "data-t": j ? "A" : "LL" }, lp));
+  });
+  document.querySelectorAll(".term").forEach(t => {
+    t.addEventListener("mouseenter", () => document.querySelectorAll(`[data-t="${t.dataset.t}"]`).forEach(e => e.classList.add("hl")));
+    t.addEventListener("mouseleave", () => document.querySelectorAll(".hl").forEach(e => e.classList.remove("hl")));
+  });
+}
+async function renderLevel() {
+  const D = await caseData(S.cur), l = S.mlevel, n = 128 >> l;
+  document.querySelectorAll("#unet .lvl").forEach(g => g.classList.toggle("on", +g.dataset.l === l));
+  paint($("lpX"), D.encC[l]);
+  paint($("lpG"), mapCanvas(n, j => [...MAP[D.gates[l][j]], 255]));
+  document.querySelectorAll("#levelpanel canvas").forEach(cv => {
+    const k = +cv.dataset.k, cx = paint(cv, D.subC[l][k][+cv.dataset.j]);
+    cx.drawImage(mapCanvas(n, j => D.gates[l][j] !== k && [250, 250, 247, 215]), 0, 0, 128, 128);
+  });
+}
+
+/* ---------- forcing ---------- */
+const FORCE = [["pm", "Routed", 1, "#64D9C3"], ["force0", "All Haar", 2, WC[0]], ["force1", "All db2", 3, WC[1]], ["force2", "All db4", 4, WC[2]], ["pu", "U-Net", 0, "#F0A04B"]];
+function buildForce() { buttons("forcectl", FORCE.map(([v, t]) => [v, t]), v => { S.force = v; renderForce(); }); }
+async function renderForce() {
+  const D = await caseData(S.cur), c = D.c;
+  onBtns("forcectl", v => v === S.force);
+  paint($("fimg"), D.img, true);
+  const f = FORCE.find(r => r[0] === S.force);
+  drawOutlines($("foutl"), c, [["gt", "#ffffff", 1.1], [S.force, f[0].startsWith("force") ? `rgb(${MAP[+f[0].slice(-1)]})` : f[3], 1.6]]);
+  $("fname").textContent = `${c.ds} · ${c.name}`;
+  $("dicebars").innerHTML = FORCE.map(([k, t, i, cl]) => `<span style="${k === S.force ? "font-weight:600;color:var(--ink)" : ""}">${t}</span><span class="track"><span class="bar" style="width:${c.dice[i]}%;background:${cl}"></span></span><span class="v">${c.dice[i].toFixed(1)}</span>`).join("");
+}
+
+/* ---------- test set ---------- */
+function buildSets() { buttons("dsctl", Object.keys(STATS).map(d => [d, d]), v => { S.ds = v; renderSets(); }); }
+function renderSets() {
+  const st = STATS[S.ds], s = $("scatter"); s.innerHTML = ""; onBtns("dsctl", v => v === S.ds);
+  const P = 40, L = 320, X = v => P + v / 100 * L, Y = v => P + L - v / 100 * L - 10;
+  for (const t of [0, 25, 50, 75, 100]) {
+    svgEl("line", { x1: X(t), x2: X(t), y1: Y(0), y2: Y(100), stroke: "#ECEEE9" }, s); svgEl("line", { x1: X(0), x2: X(100), y1: Y(t), y2: Y(t), stroke: "#ECEEE9" }, s);
+    svgEl("text", { x: X(t), y: Y(0) + 16, "text-anchor": "middle" }, s).textContent = t; svgEl("text", { x: X(0) - 6, y: Y(t) + 4, "text-anchor": "end" }, s).textContent = t;
+  }
+  svgEl("line", { x1: X(0), y1: Y(0), x2: X(100), y2: Y(100), stroke: "#9BAE9A", "stroke-dasharray": "3 3" }, s);
+  svgEl("text", { x: X(50), y: Y(0) + 34, "text-anchor": "middle" }, s).textContent = "U-Net";
+  svgEl("text", { x: 12, y: Y(50), "text-anchor": "middle", transform: `rotate(-90 12 ${Y(50)})` }, s).textContent = "U-Net + MoWE";
+  st.dice.forEach(([u, m]) => { const t = svgEl("circle", { class: "pt", cx: X(u), cy: Y(m), r: 2.6, fill: m >= u ? "#3FB8A1" : "#E8913A", "fill-opacity": .55 }, s); svgEl("title", {}, t).textContent = `U-Net ${u} · MoWE ${m}`; });
+  CASES.forEach((c, i) => {
+    if (c.ds !== S.ds) return;
+    const r = st.idx.indexOf(c.idx); if (r < 0) return;
+    const [u, m] = st.dice[r], g = svgEl("g", { class: "ex" }, s);
+    svgEl("circle", { cx: X(u), cy: Y(m), r: i === S.cur ? 8 : 6, fill: "none", stroke: "#386C65", "stroke-width": i === S.cur ? 2.4 : 1.4 }, g);
+    svgEl("circle", { cx: X(u), cy: Y(m), r: 10, fill: "transparent" }, g);
+    g.onclick = () => select(i);
+  });
+  const ro = $("routeroff"); ro.innerHTML = "";
+  const n = st.dice.length, mean = q => st.dice.reduce((a, r) => a + r[q], 0) / n;
+  const rows = [["U-Net", 0, "#F0A04B"], ["Routed", 1, "#3FB8A1"], ["All Haar", 2, WC[0]], ["All db2", 3, WC[1]], ["All db4", 4, WC[2]]].map(r => [...r, mean(r[1])]);
+  const lo = Math.floor(Math.min(...rows.map(r => r[3])) / 5) * 5 - 5, hi = Math.ceil(Math.max(...rows.map(r => r[3])) / 5) * 5 + 2;
+  const RX = v => 90 + (v - lo) / (hi - lo) * 400;
+  for (let t = lo; t <= hi; t += 5) { svgEl("line", { x1: RX(t), x2: RX(t), y1: 6, y2: 150, stroke: "#ECEEE9" }, ro); svgEl("text", { x: RX(t), y: 166, "text-anchor": "middle" }, ro).textContent = t; }
+  rows.forEach(([t, , cl, v], i) => {
+    const y = 18 + i * 28;
+    svgEl("text", { x: 0, y: y + 4 }, ro).textContent = t;
+    svgEl("line", { x1: RX(lo), x2: RX(v), y1: y, y2: y, stroke: cl, "stroke-width": 2, opacity: .35 }, ro);
+    svgEl("circle", { cx: RX(v), cy: y, r: 6, fill: cl }, ro);
+    svgEl("text", { x: RX(v) + 12, y: y + 4, "font-weight": i === 1 ? 600 : 400 }, ro).textContent = v.toFixed(1);
+  });
+  const sh = $("shares"); sh.innerHTML = "<span></span>" + ["Lesion interior", "Boundary band", "Background"].map(t => `<span class="hd">${t}</span>`).join("");
+  st.share.forEach((lv, l) => {
+    sh.innerHTML += `<span>Level ${l + 1}</span>` + lv.map(r => `<div class="stack" title="${r.map((v, k) => `${W[k]} ${Math.round(v * 100)}%`).join(" · ")}">${r.map((v, k) => `<span style="width:${v * 100}%;background:rgb(${MAP[k]})"></span>`).join("")}</div>`).join("");
+  });
+  sh.innerHTML += `<span></span><div class="legend" style="grid-column:2 / span 3;margin:2px 0 0">${W.map((w, k) => `<span><span class="sw" style="background:rgb(${MAP[k]})"></span>${w}</span>`).join("")}</div>`;
+}
+
+/* ---------- regions ---------- */
+async function buildRegions() {
+  const i = CASES.findIndex(c => c.id === "busi-41"); if (i < 0) return;
+  const D = await caseData(i), c = D.c, at = await loadImg("data/regions.png");
+  paint($("regimg"), D.img, true); const svg = $("regsvg");
+  drawOutlines(svg, c, [["gt", "#ffffff", 1]]);
+  const R = $("regrows");
+  R.innerHTML = '<span class="hd">Image</span>' + W.map((w, k) => `<span class="hd" style="color:${WC[k]}">${w} detail</span>`).join("") + '<span class="hd">Routing G<sub>1</sub></span><span class="hd">Share</span>';
+  REGIONS.forEach((g, r) => {
+    const box = svgEl("rect", { x: g.c, y: g.r, width: g.w, height: g.h, fill: "none", stroke: "#FAFAF7", "stroke-width": 1, "stroke-dasharray": "3 2" }, svg);
+    svgEl("text", { x: g.c + 2, y: g.r - 3, fill: "#FAFAF7", "font-size": 9, "font-family": "Montserrat" }, svg).textContent = g.name;
+    el("div", { class: "nm" }, R).innerHTML = `<b>${g.name}</b>${g.desc}`;
+    const cw = el("div", { class: "crop" }, R), cv = el("canvas", { width: g.w * 4, height: g.h * 4 }, cw);
+    const cx = cv.getContext("2d"); cx.drawImage(D.img, g.c, g.r, g.w, g.h, 0, 0, g.w * 4, g.h * 4);
+    if (g.name === "Lesion") { const o = svgEl("svg", { viewBox: `${g.c} ${g.r} ${g.w} ${g.h}` }, cw); drawOutlines(o, c, [["gt", "#ffffff", .6]]); }
+    const w2 = g.w / 2, h2 = g.h / 2;
+    [0, 1, 2].forEach(k => paint(el("canvas", { width: w2, height: h2 }, R), colorize(at, k * w2, r * h2, w2, h2, MAG)));
+    const gc = el("canvas", { width: w2, height: h2 }, R), gi = gc.getContext("2d").createImageData(w2, h2);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) gi.data.set([...MAP[D.gates[0][(g.r / 2 + y) * 128 + g.c / 2 + x]], 255], 4 * (y * w2 + x));
+    gc.getContext("2d").putImageData(gi, 0, 0);
+    el("div", { class: "sh" }, R).innerHTML = `<div class="stack">${g.share.map((v, k) => `<span style="width:${v * 100}%;background:rgb(${MAP[k]})"></span>`).join("")}</div>` + g.share.map((v, k) => `<span style="color:${WC[k]}">${Math.round(v * 100)}</span>`).join(" / ");
+    const on = v => { box.setAttribute("stroke", v ? "#64D9C3" : "#FAFAF7"); box.setAttribute("stroke-width", v ? 2 : 1); box.setAttribute("stroke-dasharray", v ? "" : "3 2"); };
+    [...R.children].slice(-6 - 0).forEach(n => { n.onmouseenter = () => on(1); n.onmouseleave = () => on(0); });
+  });
+  document.querySelectorAll(".lutmag").forEach(e => e.style.background = cssLut(MAG));
+}
+
+function select(i) {
+  S.cur = i;
+  if (CASES[i].ds !== S.ds) S.ds = CASES[i].ds;
+  renderMain(); renderInv(); renderWav(); renderLevel(); renderForce(); renderSets();
+}
+buildPicker(); buildRegions(); buildInv(); buildWav(); buildUnet(); buildTips(); buildForce(); buildSets(); select(0);
+</script>
+</body>
+</html>
