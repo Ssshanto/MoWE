@@ -73,7 +73,6 @@ fixed_dwt() {
     run_protocol FixedDWTUNet "$2" "fixed_dwt_${1}_wacv" --wavelet "$1" --use-detail-adapter
 }
 
-# Main comparison, BUSI component ablation, BUSI fixed-wavelet controls.
 for dataset in $DATASET_LIST; do
     run_protocol UNet "$dataset" "unet_wacv"
     run_protocol MoWEUNet "$dataset" "mowe_unet_wacv"

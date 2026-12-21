@@ -5,67 +5,69 @@ from train import add_split_arguments, main as run_training
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Training entry point")
+    parser = argparse.ArgumentParser(
+        description="Train a U-Net variant for ultrasound segmentation."
+    )
     parser.add_argument(
         "--model",
         choices=models.__all__,
         default=None,
-        help="Model to train (defaults to train.py configuration)",
+        help="Model to train (default MoWEUNet).",
     )
     parser.add_argument(
         "--dataset",
         choices=("BUSI", "BUS-UCLM", "UDIAT", "TN3K", "CAMUS"),
         default=None,
-        help="Dataset to train on. Defaults to train.py configuration.",
+        help="Training dataset (default BUSI).",
     )
     parser.add_argument(
         "--tn3k-fold",
         type=int,
         default=None,
-        help="TN3K fold id (0-4) for official train/val split JSON.",
+        help="TN3K training and validation fold (0 to 4).",
     )
     parser.add_argument(
         "--tn3k-mask-threshold",
         type=int,
         default=None,
-        help="TN3K mask binarization threshold for JPG masks (default: 127).",
+        help="Threshold for binary TN3K masks (default 127).",
     )
     add_split_arguments(parser)
     parser.add_argument(
         "--seed",
         type=int,
         default=None,
-        help="Random seed for splits and training. Defaults to train.py configuration.",
+        help="Random seed for splits and training (default 42).",
     )
     parser.add_argument(
         "--epochs",
         type=int,
         default=None,
-        help="Number of training epochs. Defaults to train.py configuration.",
+        help="Maximum training epochs (default 200).",
     )
     parser.add_argument(
         "--batch-size",
         type=int,
         default=None,
-        help="Training batch size. Defaults to train.py configuration.",
+        help="Training batch size (default 28).",
     )
     parser.add_argument(
         "--num-workers",
         type=int,
         default=None,
-        help="DataLoader workers. Defaults to train.py configuration.",
+        help="Number of data loader workers.",
     )
     parser.add_argument(
         "--early-stopping",
         type=int,
         default=None,
-        help="Early stopping patience in epochs (default: train.py config; set -1 to disable).",
+        help="Patience in epochs for validation Dice (default 25, -1 to disable).",
     )
     parser.add_argument(
         "--image-size",
         type=int,
         default=None,
-        help="Input size in pixels (default: 256).",
+        help="Side length of the square input in pixels (default 256).",
     )
     parser.add_argument(
         "--no-summary",
@@ -76,77 +78,77 @@ def parse_args():
         "--gate-warmup-epochs",
         type=int,
         default=None,
-        help="Epochs of uniform routing before the router is used (default: 5).",
+        help="Epochs of uniform routing (default 5).",
     )
     parser.add_argument(
         "--gate-temperature",
         type=float,
         default=None,
-        help="Initial Gumbel-Softmax temperature (default: 1.0, annealed to 0.5).",
+        help="Initial Gumbel-Softmax temperature (default 1.0).",
     )
     parser.add_argument(
         "--mowe-router-context-enabled",
         action="store_true",
         default=None,
-        help="Enable global-context expert bias in fixed-expert MoWE routing.",
+        help="Enable the global context bias in the MoWE router.",
     )
     parser.add_argument(
         "--no-mowe-router-context-enabled",
         action="store_false",
         dest="mowe_router_context_enabled",
-        help="Disable global-context expert bias in fixed-expert MoWE routing.",
+        help="Disable the global context bias in the MoWE router.",
     )
     parser.add_argument(
         "--mowe-router-context-reduction",
         type=int,
         default=None,
-        help="Reduction ratio for the fixed-expert MoWE context MLP.",
+        help="Channel reduction ratio for the context network (default 8).",
     )
     parser.add_argument(
         "--mowe-router-context-scale",
         type=float,
         default=None,
-        help="Scale factor lambda for the fixed-expert MoWE context bias.",
+        help="Scale of the router context bias (default 0.5).",
     )
     parser.add_argument(
         "--gate-balance-weight",
         type=float,
         default=None,
-        help="Load-balancing loss weight (default: 0.005).",
+        help="Load-balancing loss weight (default 0.005).",
     )
     parser.add_argument(
         "--fixed-experts",
         nargs="+",
         default=None,
-        help="MoWE expert wavelets (default: haar db2 db4).",
+        help="MoWE expert wavelets (default haar db2 db4).",
     )
     parser.add_argument(
         "--wavelet",
         default=None,
-        help="Wavelet for FixedDWTUNet (default: haar).",
+        help="Wavelet for FixedDWTUNet (default haar).",
     )
     parser.add_argument(
         "--use-detail-adapter",
         action="store_true",
         default=None,
-        help="Enable detail adapters for supported wavelet models.",
+        help="Enable per-channel gains for wavelet detail coefficients.",
     )
     parser.add_argument(
         "--no-detail-adapter",
         action="store_false",
         dest="use_detail_adapter",
-        help="Disable detail adapters for supported wavelet models.",
+        help="Disable per-channel gains for wavelet detail coefficients.",
     )
     parser.add_argument(
         "--progress-mode",
         choices=("auto", "tqdm", "milestone", "off"),
         default=None,
-        help="Progress logging mode for train/val/test.",
+        help="Progress display during training and evaluation.",
     )
     parser.add_argument(
         "--run-tag",
         required=True,
-        help="Required tag appended to run_id / output filenames.",
+        help="Suffix for the run ID and output filenames.",
     )
     return parser.parse_args()
 

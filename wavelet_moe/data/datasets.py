@@ -48,7 +48,7 @@ def load_mask(
                     matched = True
                     break
             if not matched and len(classes) == 1:
-                # Fallback: treat as binary mask even if label not in path
+                # Single-class masks can omit the class name from the path.
                 cur_mask = cv2.imread(path)
                 cur_mask = np.mean(cur_mask, axis=-1)
                 cur_mask = cv2.resize(
@@ -105,7 +105,6 @@ def load_dataset(root_path: str) -> Tuple[np.ndarray, np.ndarray]:
         alternate = path.replace(".png", "_mask_1.png")
         if os.path.exists(alternate):
             cur_mask_path.append(alternate)
-        # Filter out samples with missing or empty lesion masks.
         if any(not os.path.exists(p) for p in cur_mask_path):
             continue
         if not any(_mask_has_content(p) for p in cur_mask_path):
@@ -156,7 +155,7 @@ class BUSIDataset(Dataset):
 def load_bus_uclm_dataset(
     root_path: str, filter_empty: bool = True
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Pair BUS-UCLM images and masks by identical stem names; optionally drop empty masks."""
+    """Pair BUS-UCLM images and masks by filename stem."""
     images_dir = os.path.join(root_path, "images")
     masks_dir = os.path.join(root_path, "masks")
     image_paths: List[str] = sorted(glob.glob(os.path.join(images_dir, "*.png")))
@@ -240,7 +239,7 @@ def load_tn3k_predefined_split(
 ) -> Tuple[
     np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Path
 ]:
-    """Load TN3K using official train/val folds plus fixed test split."""
+    """Load one TN3K training and validation fold and the fixed test set."""
     trainval_image_dir = os.path.join(root_path, "trainval-image")
     trainval_mask_dir = os.path.join(root_path, "trainval-mask")
     test_image_dir = os.path.join(root_path, "test-image")
@@ -293,8 +292,6 @@ def load_tn3k_mask(mask_path: str, size: int, threshold: int = 127) -> np.ndarra
 
 
 class TN3KDataset(Dataset):
-    """TN3K loader matching official train/val fold + fixed test protocol."""
-
     def __init__(
         self,
         image_paths,
@@ -352,8 +349,6 @@ def load_uclm_tensor(
 
 
 class BUSUCLMDataset(Dataset):
-    """BUS-UCLM loader mirroring BUSI behavior (binary lesion mask)."""
-
     def __init__(self, image_paths, mask_paths, transform=None, size=256, device="cpu"):
         self.image_paths = image_paths
         self.mask_paths = mask_paths
@@ -562,7 +557,7 @@ def load_camus_predefined_split(
 ) -> Tuple[
     np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Path
 ]:
-    """Load CAMUS as multiclass ED/ES frames from 2CH/4CH with patient-level split."""
+    """Split CAMUS by patient across both views (2CH, 4CH) and phases (ED, ES)."""
     patient_samples = _collect_camus_samples(
         root_path,
         require_complete_views=bool(require_complete_views),
@@ -643,7 +638,7 @@ def load_camus_predefined_split(
 
 
 class CAMUSDataset(Dataset):
-    """CAMUS multiclass loader: background + LV + myocardium + left atrium."""
+    """CAMUS labels in order of class index: background, LV, myocardium, left atrium."""
 
     def __init__(
         self,
@@ -690,7 +685,7 @@ class CAMUSDataset(Dataset):
 def load_udiat_dataset(
     root_path: str, filter_empty: bool = True
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Pair UDIAT images and masks by identical stem names; optionally drop empty masks."""
+    """Pair UDIAT images and masks by filename stem."""
     images_dir = os.path.join(root_path, "original")
     masks_dir = os.path.join(root_path, "GT")
     image_paths: List[str] = sorted(glob.glob(os.path.join(images_dir, "*.png")))
@@ -715,8 +710,6 @@ def load_udiat_dataset(
 
 
 class UDIATDataset(Dataset):
-    """UDIAT loader with binary masks, dropping empty masks by default."""
-
     def __init__(self, image_paths, mask_paths, transform=None, size=256, device="cpu"):
         self.image_paths = image_paths
         self.mask_paths = mask_paths

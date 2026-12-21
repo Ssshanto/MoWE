@@ -66,7 +66,7 @@ class FixedWaveletExpertBlock(nn.Module):
         pooled_logits: torch.Tensor,
         context_bias: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Return one-hot sub-band routing weights (uniform during warmup)."""
+        """Return uniform weights during warmup and one-hot weights afterward."""
         if getattr(self, "force_uniform", False):
             gate_pooled = torch.ones_like(pooled_logits)
             return gate_pooled / gate_pooled.sum(dim=1, keepdim=True)
@@ -81,8 +81,7 @@ class FixedWaveletExpertBlock(nn.Module):
             gate_pooled = torch.zeros_like(masked_logits)
             gate_pooled.scatter_(1, hard_idx, 1.0)
             return gate_pooled
-        # Straight-through keeps hard routing in forward and stable gradients in training.
-        # Force fp32 to avoid numerical instability under AMP at low temperatures.
+        # Use float32 at low temperatures even under mixed precision.
         return F.gumbel_softmax(
             masked_logits.float(), tau=temperature, hard=True, dim=1
         )
@@ -115,7 +114,7 @@ class FixedWaveletExpertBlock(nn.Module):
 
         ll_mixed = None
         details = []
-        # Straight-through routing needs every expert value for its training gradient.
+        # The straight-through gradient depends on every expert output.
         for idx, dwt in enumerate(self.dwt_layers):
             ll, lh, hl, hh = dwt(x)
             details.append(
@@ -134,11 +133,7 @@ class FixedWaveletExpertBlock(nn.Module):
 
 
 class FixedInverseWaveletExpertBlock(nn.Module):
-    """Decoder block with fixed wavelet experts and pixel-space mixing.
-
-    Optionally includes DetailAdapters that learn per-channel gains for
-    detail subbands, allowing suppression of noisy high-frequency content.
-    """
+    """Mix each expert's reconstruction using the encoder routing map."""
 
     def __init__(
         self, channels: int, experts: list[str], use_detail_adapter: bool = True
@@ -153,8 +148,6 @@ class FixedInverseWaveletExpertBlock(nn.Module):
         )
 
         if use_detail_adapter:
-            # One adapter per expert for each detail subband type
-            # Adapters learn to suppress noisy details (especially useful for db4)
             self.detail_adapters = nn.ModuleList(
                 [DetailAdapterBank(channels) for _ in experts]
             )
@@ -163,8 +156,7 @@ class FixedInverseWaveletExpertBlock(nn.Module):
 
     def forward(self, ll, details, gate_pooled: torch.Tensor):
         out = None
-        # Upsample gates to full resolution for pixel mixing.
-        # Use nearest upsampling to maintain hard gating selection boundaries.
+        # Nearest-neighbor upsampling preserves the one-hot assignments.
         gate_full = F.interpolate(
             gate_pooled, size=(ll.shape[-2] * 2, ll.shape[-1] * 2), mode="nearest"
         )

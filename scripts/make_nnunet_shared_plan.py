@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Create one nnU-Net plan/batch size shared by the baseline and MoWE arms."""
+"""Set a common nnU-Net plan and batch size for both models."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from pathlib import Path
 def _dataset_dir(root: Path, dataset_id: int) -> Path:
     matches = sorted(root.glob(f"Dataset{dataset_id:03d}_*"))
     if len(matches) != 1:
-        raise ValueError(f"Expected one Dataset{dataset_id:03d}_* in {root}, found {matches}.")
+        raise ValueError(
+            f"Expected one Dataset{dataset_id:03d}_* in {root}, found {matches}."
+        )
     return matches[0]
 
 
@@ -61,7 +63,9 @@ def _network_fits(
 def _calibrate(plans: dict, dataset_json: dict, configuration_name: str) -> int:
     import torch
     from nnunetv2.training.nnUNetTrainer.nnUNetTrainer import nnUNetTrainer
-    from nnunetv2.utilities.label_handling.label_handling import determine_num_input_channels
+    from nnunetv2.utilities.label_handling.label_handling import (
+        determine_num_input_channels,
+    )
     from nnunetv2.utilities.plans_handling.plans_handler import PlansManager
 
     from wavelet_moe.nnunetv2.trainer import nnUNetTrainerMoWE
@@ -92,7 +96,9 @@ def _calibrate(plans: dict, dataset_json: dict, configuration_name: str) -> int:
         return True
 
     if maximum < 2 or not fits(2):
-        raise RuntimeError("The two arms do not both fit nnU-Net's minimum batch size 2.")
+        raise RuntimeError(
+            "The two arms do not both fit nnU-Net's minimum batch size 2."
+        )
     low, high = 2, maximum
     while low < high:
         candidate = (low + high + 1) // 2
@@ -104,9 +110,7 @@ def _calibrate(plans: dict, dataset_json: dict, configuration_name: str) -> int:
 
 
 def main(args: argparse.Namespace) -> None:
-    preprocessed_env = args.nnunet_preprocessed or os.environ.get(
-        "nnUNet_preprocessed"
-    )
+    preprocessed_env = args.nnunet_preprocessed or os.environ.get("nnUNet_preprocessed")
     raw_env = args.nnunet_raw or os.environ.get("nnUNet_raw")
     if not preprocessed_env or not raw_env:
         raise ValueError("Set nnUNet_preprocessed and nnUNet_raw, or pass both paths.")

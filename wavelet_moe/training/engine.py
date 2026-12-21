@@ -55,7 +55,6 @@ def _use_camus_multiclass_eval(eval_mode: str) -> bool:
 
 
 def _clear_gate_aux_losses(model: torch.nn.Module) -> None:
-    """Clear per-batch gate aux losses after optimizer step bookkeeping."""
     if hasattr(model, "_last_gate_balance"):
         model._last_gate_balance = None
 
@@ -155,21 +154,11 @@ def validate_epoch(
     eval_mode: str = "binary_union",
     per_case_sink: list | None = None,
 ):
-    """Evaluate ``model``; optionally collect per-case records into ``per_case_sink``.
+    """Evaluate the model and optionally collect per-case boundary metrics.
 
-    When ``compute_boundary_metrics`` is set, metrics are computed per case and
-    then aggregated, so the returned means are exactly the means of the records
-    written to ``per_case_sink``. Two extra aggregates are reported alongside the
-    penalised HD95/ASSD:
-
-    ``hd95_defined``/``assd_defined``
-        Averaged only over cases where both prediction and target are non-empty,
-        i.e. genuine boundary distances rather than image-diagonal miss
-        penalties.
-    ``empty_pred_rate``
-        Fraction of cases with an empty prediction. Because an empty prediction
-        contributes the full image diagonal, this is the number that says whether
-        an HD95 difference reflects boundary quality or miss rate.
+    The *_defined means include only cases with nonempty predictions and
+    targets for every evaluated class. The empty prediction rate counts
+    cases missing at least one predicted class.
     """
     avg_meters = {"loss": AverageMeter(), "iou": AverageMeter(), "dice": AverageMeter()}
     if compute_boundary_metrics:
@@ -206,8 +195,6 @@ def validate_epoch(
             batch_size = images.size(0)
 
             if compute_boundary_metrics:
-                # Single per-case pass, so the reported means are by construction
-                # the means of the exported per-case records.
                 if _use_camus_multiclass_eval(eval_mode):
                     records = per_case_multiclass_metrics(output, targets)
                 else:
@@ -264,8 +251,7 @@ def validate_epoch(
         if pbar is not None:
             pbar.close()
 
-    # A meter that never fired must not report 0.0 -- for HD95 that reads as a
-    # perfect score when it actually means "no case had a defined boundary".
+    # Zero would imply perfect alignment when no boundary distance is defined.
     return OrderedDict(
         (name, meter.avg if meter.count > 0 else float("nan"))
         for name, meter in avg_meters.items()

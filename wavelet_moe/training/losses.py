@@ -4,7 +4,7 @@ import torch.nn.functional as F
 
 
 class BCEDiceLoss(nn.Module):
-    """0.5*BCE + soft Dice for single-channel (binary) segmentation."""
+    """Binary soft Dice loss plus half the binary cross-entropy."""
 
     def __init__(self):
         super().__init__()
@@ -16,22 +16,18 @@ class BCEDiceLoss(nn.Module):
         num = target.size(0)
         input = input.view(num, -1)
         target = target.view(num, -1)
-        intersection = (input * target)
-        dice = (2.0 * intersection.sum(1) + smooth) / (input.sum(1) + target.sum(1) + smooth)
+        intersection = input * target
+        dice = (2.0 * intersection.sum(1) + smooth) / (
+            input.sum(1) + target.sum(1) + smooth
+        )
         dice = 1 - dice.sum() / num
         return 0.5 * bce + dice
 
 
 class MulticlassDiceCELoss(nn.Module):
-    """0.5*CE + soft Dice over softmax probabilities, for multiclass targets.
+    """Softmax Dice loss plus weighted cross-entropy.
 
-    Required for CAMUS. Applying :class:`BCEDiceLoss` to a one-hot multiclass
-    target treats the classes as independent sigmoids, which does not match the
-    softmax+argmax rule used at evaluation time; the classes are mutually
-    exclusive and the objective must say so.
-
-    ``include_background`` defaults to False so the Dice term optimises the same
-    foreground classes that ``iou_score_multiclass`` reports.
+    By default, only the Dice term excludes the background class.
     """
 
     def __init__(self, include_background: bool = False, ce_weight: float = 0.5):

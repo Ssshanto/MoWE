@@ -13,7 +13,7 @@ from .blocks import DoubleConv, OutConv
 
 
 class WaveletUNet(nn.Module):
-    """U-Net backbone whose subclasses set the wavelet down/up transitions."""
+    """U-Net with wavelet analysis and synthesis at each resolution."""
 
     def __init__(
         self,
@@ -37,7 +37,7 @@ class WaveletUNet(nn.Module):
                 for i in range(n_layers)
             ]
         )
-        # Keep wavelet variants parameter-comparable to UNet (no extra deep bottleneck block).
+        # Match the depth of the baseline U-Net.
         self.bottleneck = nn.Identity()
         self.outc = OutConv(self.level_channels[0], n_classes)
 
@@ -106,7 +106,7 @@ class WaveletUNet(nn.Module):
 
 
 class FixedDWTUNet(WaveletUNet):
-    """Single-family control retaining MoWE's subband normalization and detail path."""
+    """Single-wavelet control with the same subband normalization as MoWE."""
 
     def __init__(
         self,
@@ -145,7 +145,7 @@ class FixedDWTUNet(WaveletUNet):
 
 
 class MoWEUNet(WaveletUNet):
-    """MoE U-Net with fixed wavelet experts and spatial gating."""
+    """U-Net with spatial routing over fixed wavelets."""
 
     def __init__(
         self,
@@ -196,12 +196,10 @@ class MoWEUNet(WaveletUNet):
                 for i in range(n_layers)
             ]
         )
-        # Expert usage tracking buffers
         self.register_buffer("_expert_usage_sum", torch.zeros(n_layers, num_experts))
         self.register_buffer("_expert_usage_count", torch.tensor(0.0))
 
     def _update_usage(self, level: int, gate_pooled: torch.Tensor) -> None:
-        """Accumulate hard routing counts for post-run expert usage reporting."""
         with torch.no_grad():
             usage = gate_pooled.sum(dim=(0, 2, 3))
             self._expert_usage_sum[level] += usage.to(self._expert_usage_sum.device)
@@ -238,7 +236,7 @@ class MoWEUNet(WaveletUNet):
             ll, detail_list, gate_full, gate_pooled = routing[:4]
             details.append(detail_list)
             x = self.down_convs[level](ll)
-            # Decoder reuses the exact routing used at encoder sub-band resolution.
+            # The decoder reuses the encoder routing map at this level.
             gate_stack.append(gate_pooled)
             self._update_usage(level, gate_pooled)
             if track_balance:
@@ -266,20 +264,19 @@ class MoWEUNet(WaveletUNet):
         return logits
 
     def expert_usage_percent(self) -> torch.Tensor:
-        """Returns overall expert usage as percentages [num_experts]."""
+        """Return the fraction of all routing assignments per expert."""
         total = self._expert_usage_sum.sum(dim=0)
         if total.sum() == 0:
             return torch.zeros_like(total)
         return total / total.sum()
 
     def expert_usage_percent_per_level(self) -> torch.Tensor:
-        """Returns per-level expert usage as percentages [n_layers, num_experts]."""
+        """Return routing fractions with shape (n_layers, num_experts)."""
         if self._expert_usage_sum.sum() == 0:
             return torch.zeros_like(self._expert_usage_sum)
         level_sums = self._expert_usage_sum.sum(dim=1, keepdim=True).clamp(min=1e-8)
         return self._expert_usage_sum / level_sums
 
     def reset_expert_usage(self):
-        """Reset expert usage statistics."""
         self._expert_usage_sum.zero_()
         self._expert_usage_count.zero_()

@@ -1,17 +1,4 @@
-"""Group (patient/case) identification for leakage-free dataset splitting.
-
-Splitting a dataset at the image level puts different images of the *same*
-patient into both train and test whenever a dataset contains more than one image
-per patient. BUS-UCLM is the acute case: 683 images from 38 patients, so an
-image-level split is near-guaranteed to leak.
-
-This module derives a group id per image so the split can be made at the group
-level. Because the grouping depends on a dataset's file-naming convention, the
-default regexes here are *assumptions* and are enforced by
-:func:`validate_groups`, which raises rather than letting an implausible
-grouping through silently. Use ``scripts/inspect_groups.py`` to confirm the
-grouping against the real filenames before launching runs.
-"""
+"""Derive split groups from image filenames."""
 
 from __future__ import annotations
 
@@ -21,21 +8,15 @@ from collections import Counter
 
 import numpy as np
 
-# Per-dataset default regex, applied to the file *stem* (basename without
-# extension). Must contain exactly one capture group naming the patient/case.
-#
-# BUS-UCLM stems look like "CHVI_017" / "SIBA_002", i.e. an alphabetic case code
-# followed by an index. VERIFY with scripts/inspect_groups.py before trusting.
+# BUS-UCLM uses the leading letters as the group ID (e.g. CHVI in CHVI_017).
 DEFAULT_GROUP_REGEX: dict[str, str | None] = {
-    "BUSI": None,  # one image per case; multi-mask images are already merged
-    "UDIAT": None,  # Dataset B is one image per patient
+    "BUSI": None,
+    "UDIAT": None,
     "BUS-UCLM": r"^([A-Za-z]+)",
-    "TN3K": None,  # official predefined split; grouping not published
-    "CAMUS": None,  # already split patient-wise by load_camus_predefined_split
+    "TN3K": None,
+    "CAMUS": None,
 }
 
-# Datasets where an image-level split is known to be unsafe, so running without
-# a grouping should be an explicit, recorded decision rather than a default.
 GROUPING_REQUIRED: frozenset[str] = frozenset({"BUS-UCLM"})
 
 
@@ -55,12 +36,7 @@ def default_group_regex(dataset: str) -> str | None:
 
 
 def extract_group_ids(image_paths, regex: str) -> np.ndarray:
-    """Map each image path to a group id using ``regex`` over the file stem.
-
-    The regex must have exactly one capture group. Any path that does not match
-    raises, so a partially-applicable pattern cannot silently degrade into a
-    per-image grouping for the unmatched remainder.
-    """
+    """Extract one group ID per filename. Every stem must match the pattern."""
     pattern = re.compile(regex)
     if pattern.groups != 1:
         raise ValueError(
@@ -82,9 +58,7 @@ def extract_group_ids(image_paths, regex: str) -> np.ndarray:
         preview = ", ".join(unmatched[:5])
         raise ValueError(
             f"Group regex {regex!r} failed to match {len(unmatched)} of "
-            f"{len(image_paths)} filenames (e.g. {preview}). Fix the pattern; a "
-            f"partial match would produce a split that is grouped for some "
-            f"images and not others."
+            f"{len(image_paths)} filenames (e.g. {preview}). Check --group-regex."
         )
 
     return np.asarray(groups, dtype=object)
@@ -111,26 +85,16 @@ def validate_groups(
     min_groups: int = 5,
     max_largest_fraction: float = 0.5,
 ) -> dict:
-    """Raise if a derived grouping is too coarse to support a usable split.
-
-    A regex that collapses the dataset into a handful of buckets (e.g. matching a
-    scanner/centre code instead of a patient id) would make a group-level split
-    impossible to balance. Failing here is the point: it forces the naming
-    convention to be checked rather than assumed.
-    """
+    """Check the number of groups and the fraction in the largest group."""
     stats = summarize_groups(groups)
     if stats["n_groups"] < int(min_groups):
         raise ValueError(
             f"Derived only {stats['n_groups']} groups for {dataset} from "
-            f"{stats['n_images']} images. This is too coarse to split on -- the "
-            f"regex is probably matching a centre/scanner code rather than a "
-            f"patient id. Pass an explicit --group-regex, or --group-split none "
-            f"to record an image-level split deliberately."
+            f"{stats['n_images']} images. Check that --group-regex captures patient IDs."
         )
     if stats["largest_group_fraction"] > float(max_largest_fraction):
         raise ValueError(
             f"Largest group holds {stats['largest_group_fraction']:.1%} of "
-            f"{dataset}; a group-level split cannot hit the requested ratios. "
-            f"Check the --group-regex."
+            f"{dataset}. Check that --group-regex captures patient IDs."
         )
     return stats

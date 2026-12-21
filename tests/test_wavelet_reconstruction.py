@@ -27,12 +27,8 @@ def test_fixed_idwt_matches_dense_reference(wavelet, shape):
     ll, lh, hl, hh = coefficients
     batch, channels, height, width = ll.shape
     stacked = torch.stack((ll, lh, hl, hh), dim=1)
-    stacked = stacked.permute(0, 2, 1, 3, 4).reshape(
-        batch, channels * 4, height, width
-    )
-    expected = F.conv_transpose2d(
-        stacked, transform.weight, stride=2, groups=channels
-    )
+    stacked = stacked.permute(0, 2, 1, 3, 4).reshape(batch, channels * 4, height, width)
+    expected = F.conv_transpose2d(stacked, transform.weight, stride=2, groups=channels)
     pad = transform.total_pad
     if pad:
         before = pad // 2

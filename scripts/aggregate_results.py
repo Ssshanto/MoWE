@@ -1,21 +1,6 @@
 #!/usr/bin/env python
-"""Aggregate results and run paired significance tests over per-case metrics.
+"""Summarize test metrics or compare two models on matched cases."""
 
-``summarize`` averages ``test_metrics.csv`` per model and dataset. It keeps
-rows of the current ``schema_version`` and does not pool runs with different
-split protocols.
-
-``compare`` runs a paired test over per-case metrics. Cases are paired on
-``(dataset, seed, image_stem)``; both models see the same split for a seed.
-
-Usage:
-    # summary table
-    python scripts/aggregate_results.py summarize
-
-    # paired comparison, pooled over seeds
-    python scripts/aggregate_results.py compare \
-        --baseline UNet --method MoWEUNet --dataset BUSI
-"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +15,6 @@ PER_CASE_DIR = RESULTS / "per_case"
 SUMMARY_CSV = RESULTS / "test_metrics.csv"
 
 METRICS = ["dice", "iou", "hd95", "assd"]
-# Metrics where a lower value is better, so the sign of an improvement flips.
 LOWER_IS_BETTER = {"hd95", "assd"}
 
 
@@ -42,10 +26,7 @@ def load_per_case(
 ) -> pd.DataFrame:
     files = sorted(per_case_dir.glob("*.csv"))
     if not files:
-        raise SystemExit(
-            f"No per-case files in {per_case_dir}. These are written by train.py "
-            f"at test time; runs from before that existed cannot be tested."
-        )
+        raise SystemExit(f"No per-case CSV files in {per_case_dir}.")
     frames = []
     for path in files:
         try:
@@ -65,15 +46,9 @@ def load_per_case(
 
 
 def paired_test(a: np.ndarray, b: np.ndarray, lower_is_better: bool = False) -> dict:
-    """Wilcoxon signed-rank on paired samples, with a rank-biserial effect size.
+    """Run a paired Wilcoxon test and compute the rank-biserial correlation.
 
-    Wilcoxon rather than a t-test because per-case Dice is bounded and skewed and
-    HD95 has a heavy tail from the miss penalty, so normality does not hold.
-
-    The difference is oriented so that **positive always means the method is
-    better**, including for HD95/ASSD where lower is better. Without this, the
-    improved/worsened counts and the effect size read backwards for exactly the
-    boundary metrics the paper's claim rests on.
+    Positive differences favor the method, including for distance metrics.
     """
     from scipy.stats import wilcoxon
 
@@ -100,7 +75,6 @@ def paired_test(a: np.ndarray, b: np.ndarray, lower_is_better: bool = False) -> 
         return result
 
     stat, p = wilcoxon(nonzero, alternative="two-sided")
-    # rank-biserial correlation: signed-rank proportion favouring the method
     ranks = np.argsort(np.argsort(np.abs(nonzero))) + 1
     pos = float(ranks[nonzero > 0].sum())
     neg = float(ranks[nonzero < 0].sum())
@@ -123,27 +97,15 @@ def clustered_paired_test(
     lower_is_better: bool = False,
     n_boot: int = 5000,
 ) -> dict:
-    """Paired comparison with the training run as the unit of analysis.
+    """Run a paired t-test on cluster means and bootstrap whole clusters.
 
-    Every test case within one seed is produced by a *single* trained model, so
-    cases are not independent observations of the method: they share that run's
-    initialisation, split draw and optimisation noise. Pooling all cases across
-    seeds into one test inflates n by roughly the number of seeds and will
-    manufacture significance for differences that are within seed-to-seed noise
-    -- which is exactly the regime several of this paper's margins live in.
-
-    So the reported p-value is computed on the **per-seed mean differences**
-    (n = number of seeds), and the confidence interval comes from a cluster
-    bootstrap that resamples whole seeds. With 5 seeds a two-sided Wilcoxon
-    cannot go below p = 0.0625, so a paired t-test on the seed means is used and
-    the low power is stated rather than hidden.
+    By default, each seed contributes one pair of means because its test
+    cases share a trained model.
     """
     from scipy.stats import ttest_rel
 
     sign = -1.0 if lower_is_better else 1.0
-    per_cluster = (
-        frame.groupby(cluster_col)[[base_col, meth_col]].mean().dropna()
-    )
+    per_cluster = frame.groupby(cluster_col)[[base_col, meth_col]].mean().dropna()
     n_clusters = int(len(per_cluster))
     base_means = per_cluster[base_col].to_numpy()
     meth_means = per_cluster[meth_col].to_numpy()
@@ -165,7 +127,6 @@ def clustered_paired_test(
         out["cluster_t"] = float("nan")
         out["cohens_dz"] = float("nan")
 
-    # cluster bootstrap: resample seeds (with their whole case sets), not cases
     if n_clusters >= 2:
         rng = np.random.default_rng(0)
         idx = rng.integers(0, n_clusters, size=(n_boot, n_clusters))
@@ -193,31 +154,26 @@ def cmd_compare(args: argparse.Namespace) -> int:
     meth = data[data["model"] == args.method]
     if base.empty or meth.empty:
         raise SystemExit(
-            f"Need per-case rows for both models; found "
+            f"Both models need per-case results. Found "
             f"{len(base)} for {args.baseline} and {len(meth)} for {args.method}."
         )
 
     for name, frame in (("baseline", base), ("method", meth)):
-        # Distinct run_ids for the same (dataset, seed) means several *different
-        # configurations* -- e.g. a hyperparameter sweep alongside the canonical
-        # run -- are about to be silently averaged into one "model".
         per_cell = frame.groupby(["dataset", "seed"])["run_id"].nunique()
         mixed = per_cell[per_cell > 1]
         if len(mixed):
             runs = sorted(frame["run_id"].unique())
             raise SystemExit(
-                f"{name} model {frame['model'].iloc[0]!r} has multiple distinct "
-                f"run_ids for the same (dataset, seed):\n"
+                f"{name} model {frame['model'].iloc[0]!r} has multiple runs "
+                f"for the same dataset and seed.\n"
                 f"  {mixed.to_dict()}\n"
                 f"  run_ids: {runs}\n"
-                f"Different run tags are different configurations and must not be "
-                f"pooled. Narrow the selection with --run-id-contains."
+                "Select one run per seed with --run-id-contains."
             )
         dupes = frame.duplicated(subset=key).sum()
         if dupes:
             print(
-                f"[warn] {dupes} duplicate {name} rows on {key}; keeping the last. "
-                f"Check for stale per-case files."
+                f"[warn] {dupes} duplicate {name} rows on {key}. Keeping the last row per key."
             )
     base = base.drop_duplicates(subset=key, keep="last")
     meth = meth.drop_duplicates(subset=key, keep="last")
@@ -225,8 +181,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
     merged = base.merge(meth, on=key, suffixes=("_base", "_meth"))
     if merged.empty:
         raise SystemExit(
-            "No paired cases. The two models must be evaluated on identical "
-            "splits (same dataset, same seeds) for a paired test to be valid."
+            "No matching cases. Check the dataset, seeds and image filenames."
         )
 
     print(f"\nPaired comparison: {args.method} vs {args.baseline}")
@@ -240,9 +195,10 @@ def cmd_compare(args: argparse.Namespace) -> int:
             continue
         lower = metric in LOWER_IS_BETTER
         stats = paired_test(
-            merged[cols[0]].to_numpy(), merged[cols[1]].to_numpy(), lower_is_better=lower
+            merged[cols[0]].to_numpy(),
+            merged[cols[1]].to_numpy(),
+            lower_is_better=lower,
         )
-        # mean_diff is already oriented so positive == method is better.
         stats.update({"metric": metric, "improvement": stats["mean_diff"]})
         stats.update(
             clustered_paired_test(
@@ -270,7 +226,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             "clusters_improved",
         ]
     ]
-    print("PRIMARY -- seed is the unit of analysis (n = number of training runs):")
+    print("Paired t-test on per-seed means")
     print(primary.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
 
     secondary = table[
@@ -285,13 +241,11 @@ def cmd_compare(args: argparse.Namespace) -> int:
         ]
     ]
     print(
-        "\nSECONDARY -- case-level, descriptive only. Cases within a seed share "
-        "one trained model, so this p-value treats ~5x more independent "
-        "observations than exist. Do not report it as significance:"
+        "\nPer-case Wilcoxon test (descriptive only). "
+        "Cases within a seed share a trained model."
     )
     print(secondary.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
 
-    # Multiple metrics tested on the same data -> correct before claiming any.
     from scipy.stats import false_discovery_control
 
     valid = table["cluster_p_value"].notna()
@@ -299,12 +253,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
         table.loc[valid, "cluster_p_bh"] = false_discovery_control(
             table.loc[valid, "cluster_p_value"].to_numpy()
         )
-        print(
-            "\nBenjamini-Hochberg across the metrics above (note dice/iou and "
-            "hd95/assd are near-redundant, so this is conservative-ish at best; "
-            "correct across dataset x backbone comparisons too before claiming "
-            "a result):"
-        )
+        print("\nBenjamini-Hochberg correction across metrics in this comparison")
         print(
             table.loc[valid, ["metric", "cluster_p_value", "cluster_p_bh"]].to_string(
                 index=False, float_format=lambda v: f"{v:.4g}"
@@ -313,10 +262,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
     n_clusters = int(table["n_clusters"].max())
     if n_clusters < 5:
-        print(
-            f"\n[power] only {n_clusters} seed(s) available. Differences smaller "
-            f"than the seed-to-seed spread cannot be resolved at this n."
-        )
+        print(f"\n[power] Only {n_clusters} seed(s). Statistical power may be low.")
 
     if args.output:
         out = Path(args.output)
@@ -336,18 +282,13 @@ def cmd_summarize(args: argparse.Namespace) -> int:
     data = pd.read_csv(path)
 
     if "schema_version" not in data.columns:
-        raise SystemExit(
-            f"{path} has no schema_version column, so every row predates the "
-            f"split-protocol fix and none of it describes a known protocol. "
-            f"Re-run before aggregating."
-        )
+        raise SystemExit(f"{path} lacks the required schema_version column.")
     total = len(data)
     data = data[data["schema_version"] >= args.min_schema]
     dropped = total - len(data)
     if dropped:
         print(
-            f"[filter] dropped {dropped}/{total} row(s) below schema_version "
-            f"{args.min_schema} (no recorded split protocol)."
+            f"[filter] dropped {dropped}/{total} rows below schema version {args.min_schema}."
         )
     if data.empty:
         raise SystemExit("No rows left after the schema filter.")
@@ -361,9 +302,8 @@ def cmd_summarize(args: argparse.Namespace) -> int:
         for dataset, count in mixed.items():
             if count > 1:
                 print(
-                    f"[WARNING] {dataset} mixes {count} split protocols. Rows from "
-                    f"different protocols are not comparable; filter before "
-                    f"reporting."
+                    f"[WARNING] {dataset} includes {count} split protocols. "
+                    "Filter the input by protocol before comparing means."
                 )
 
     metric_cols = [
@@ -396,13 +336,13 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    s = sub.add_parser("summarize", help="mean/std table from test_metrics.csv")
+    s = sub.add_parser("summarize", help="Summarize runs by dataset and model.")
     s.add_argument("--summary", default=str(SUMMARY_CSV))
     s.add_argument("--min-schema", type=int, default=2)
     s.add_argument("--output", default=None)
     s.set_defaults(func=cmd_summarize)
 
-    c = sub.add_parser("compare", help="paired significance test between two models")
+    c = sub.add_parser("compare", help="Compare two models on paired cases.")
     c.add_argument("--baseline", required=True)
     c.add_argument("--method", required=True)
     c.add_argument("--dataset", default=None)
@@ -410,7 +350,7 @@ def parse_args() -> argparse.Namespace:
     c.add_argument(
         "--run-id-contains",
         default=None,
-        help="Restrict to run_ids containing this substring (use to isolate one configuration)",
+        help="Regular expression to select run IDs.",
     )
     c.add_argument("--output", default=None)
     c.set_defaults(func=cmd_compare)

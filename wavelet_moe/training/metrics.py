@@ -67,7 +67,6 @@ def _safe_jaccard_dice(pred: np.ndarray, target: np.ndarray) -> tuple[float, flo
 
 
 def _binary_mask_pairs(output, target):
-    """Threshold logits/targets and return aligned lists of boolean masks."""
     if torch.is_tensor(output):
         output = torch.sigmoid(output).detach().cpu().numpy()
     if torch.is_tensor(target):
@@ -83,13 +82,10 @@ def _binary_mask_pairs(output, target):
 
 
 def per_case_binary_metrics(output, target) -> list[dict]:
-    """Per-sample metrics for a batch, with explicit degeneracy bookkeeping.
+    """Compute overlap and boundary distances for each pair of masks.
 
-    ``hd95``/``assd`` carry the image-diagonal penalty when exactly one of
-    (prediction, target) is empty. ``boundary_defined`` marks the cases where
-    both masks are non-empty, i.e. where the surface distance is a genuine
-    boundary measurement rather than a miss penalty. Aggregate over
-    ``boundary_defined`` to report HD95 that is not confounded by miss rate.
+    HD95 and ASSD equal the image diagonal if one mask is empty and zero
+    if both are empty. Only two nonempty masks define a boundary distance.
     """
     output_masks, target_masks = _binary_mask_pairs(output, target)
 
@@ -295,12 +291,10 @@ def per_case_multiclass_metrics(
     class_indices: list[int] | tuple[int, ...] | None = None,
     include_background: bool = False,
 ) -> list[dict]:
-    """Per-sample macro-averaged multiclass metrics, plus per-class breakdown.
+    """Return per-class scores and their unweighted mean for each image.
 
-    Mirrors ``per_case_binary_metrics``: the macro values match what
-    ``iou_score_multiclass``/``hd95_assd_multiclass`` report in aggregate, and
-    ``boundary_defined`` is True only when every evaluated class is non-empty in
-    both prediction and target for that sample.
+    A case has defined boundaries if every evaluated class appears in
+    both the prediction and the target.
     """
     pred_labels = _output_logits_to_labels(output)
     target_labels = _target_to_labels(target)

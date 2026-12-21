@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Pulls unclaimed runs from run_unet_baselines.sh; start one worker per GPU.
-# A crashed run keeps its claim: remove experiments/claims/<run_id> to retry it.
+# After a failed run, remove its experiments/claims/<run_id> directory to retry.
 set -euo pipefail
 
 mkdir -p experiments/claims

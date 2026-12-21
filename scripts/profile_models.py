@@ -1,19 +1,6 @@
 #!/usr/bin/env python
-"""Parameter, FLOP, latency and memory profile of the U-Net models.
+"""Measure model size, FLOPs, latency and peak GPU memory for U-Net variants."""
 
-MoWE evaluates every expert densely and masks the results with the routing
-map, so the DWT/IDWT cost grows with the number of experts.
-
-FLOPs are counted with ``torch.utils.flop_counter.FlopCounterMode``, which works
-at the dispatcher level and so correctly sees the ``F.conv2d`` /
-``F.conv_transpose2d`` calls made functionally inside FixedDWT/FixedIDWT. Tools
-that walk ``nn.Module`` trees (thop, ptflops) miss those entirely and would
-under-report MoWE.
-
-Usage:
-    python scripts/profile_models.py --models UNet MoWEUNet \
-        --image-size 256 --batch-size 1 --repeats 50 --output experiments/results/profile.csv
-"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +17,7 @@ from train import build_model, default_config  # noqa: E402
 
 
 def count_flops(model: torch.nn.Module, sample: torch.Tensor) -> float | None:
-    """Forward FLOPs for one batch, or None if the counter is unavailable."""
+    """Count forward operations, including the functional wavelet convolutions."""
     try:
         from torch.utils.flop_counter import FlopCounterMode
     except ImportError:
@@ -140,7 +127,8 @@ def profile_one(
     )
     fwd_ms = time_forward(model, sample, device, repeats, warmup)
     train_mem = peak_memory_mb(
-        lambda: time_forward_backward(model, sample, device, repeats=3, warmup=1), device
+        lambda: time_forward_backward(model, sample, device, repeats=3, warmup=1),
+        device,
     )
     step_ms = time_forward_backward(model, sample, device, repeats, warmup)
 
@@ -194,7 +182,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--device",
         default="cuda:0" if torch.cuda.is_available() else "cpu",
-        help="Device to profile on. CPU timings are not comparable to GPU timings.",
+        help="Device for timing and memory measurements.",
     )
     parser.add_argument(
         "--output", default="experiments/results/profile.csv", help="Output CSV path"
@@ -206,9 +194,8 @@ def main() -> int:
     args = parse_args()
     if not str(args.device).startswith("cuda"):
         print(
-            "[profile][WARNING] profiling on CPU. Latency and memory numbers are "
-            "not representative of the RTX 3090 results and must not be reported "
-            "as such; only params/FLOPs are device-independent."
+            "[profile][WARNING] CPU timings do not predict GPU latency. "
+            "GPU memory measurements are unavailable."
         )
 
     records = []

@@ -58,9 +58,7 @@ class MoWEPlainConvEncoder(nn.Module):
             for value in _as_stage_list(strides, n_stages)
         ]
         n_conv_per_stage = _as_stage_list(n_conv_per_stage, n_stages)
-        if strides[0] != (1, 1) or any(
-            stride != (2, 2) for stride in strides[1:]
-        ):
+        if strides[0] != (1, 1) or any(stride != (2, 2) for stride in strides[1:]):
             raise NotImplementedError(
                 f"MoWE requires an isotropic 2D plan with strides [1,1]/[2,2], got {strides}."
             )
@@ -212,8 +210,10 @@ class MoWEUNetDecoder(nn.Module):
         for stage, spatial in enumerate(reversed(skip_sizes)):
             skip_channels = self.encoder.output_channels[-(stage + 2)]
             output += np.prod([skip_channels, *spatial], dtype=np.int64)
-            output += 4 * len(self.ups[stage].experts) * np.prod(
-                [skip_channels, *spatial], dtype=np.int64
+            output += (
+                4
+                * len(self.ups[stage].experts)
+                * np.prod([skip_channels, *spatial], dtype=np.int64)
             )
             output += self.stages[stage].compute_conv_feature_map_size(spatial)
             if self.deep_supervision or stage == len(self.stages) - 1:

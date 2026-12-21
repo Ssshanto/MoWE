@@ -134,13 +134,11 @@ class FixedIDWT(nn.Module):
             raise ValueError(
                 f"Expected {self.channels} channels for FixedIDWT, got {c}."
             )
-        # Small maps do not amortize the second separable-convolution launch.
+        # A single convolution avoids a second kernel launch on small maps.
         if self.kernel_size < 6 or min(h, w) < 128:
             x = torch.stack((ll, lh, hl, hh), dim=1)
             x = x.permute(0, 2, 1, 3, 4).reshape(b, c * 4, h, w)
-            out = F.conv_transpose2d(
-                x, self.weight, stride=2, groups=self.channels
-            )
+            out = F.conv_transpose2d(x, self.weight, stride=2, groups=self.channels)
             if not self.total_pad:
                 return out
             before = self.total_pad // 2

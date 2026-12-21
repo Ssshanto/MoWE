@@ -42,7 +42,9 @@ def _build_mowe_network(
         if kwargs.get(key) is not None:
             kwargs[key] = pydoc.locate(kwargs[key])
             if kwargs[key] is None:
-                raise ImportError(f"Could not import planned architecture value for {key}.")
+                raise ImportError(
+                    f"Could not import planned architecture value for {key}."
+                )
 
     network = PlainConvUNetMoWE(
         input_channels=num_input_channels,

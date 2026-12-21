@@ -77,14 +77,12 @@ def default_config():
     cfg.root_path_camus = os.path.join(cfg.base_dir, "datasets/CAMUS/")
     cfg.tn3k_fold = 0
     cfg.tn3k_mask_threshold = 127
-    # Split protocol. These are recorded in the manifest and the summary CSV so
-    # the reported protocol always matches what was executed.
     cfg.split_train_ratio = 0.6
     cfg.split_val_ratio = 0.2
     cfg.split_test_ratio = 0.2
-    cfg.group_split = "auto"  # auto | none
+    cfg.group_split = "auto"
     cfg.group_regex = None
-    cfg.cv_folds = None  # set to enable k-fold CV instead of a single holdout
+    cfg.cv_folds = None
     cfg.cv_fold = 0
     cfg.cv_val_fraction = 0.15
     cfg.camus_train_ratio = 0.6
@@ -172,9 +170,7 @@ def _resolve_fixed_experts(config: argparse.Namespace) -> list[str]:
     return config.fixed_experts
 
 
-# Bumped whenever the summary schema changes in a way that makes older rows
-# non-comparable. v2 adds the executed split protocol, non-degenerate boundary
-# metrics, and the empty-prediction rate.
+# Version 2 records the split protocol, defined boundary distances and empty predictions.
 SUMMARY_SCHEMA_VERSION = 2
 
 
@@ -186,9 +182,6 @@ def _atomic_append_summary(summary_path: Path, summary_record: dict) -> None:
         fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
         if summary_path.exists():
             existing = pd.read_csv(summary_path)
-            # Rows written before the split-protocol/per-case columns existed
-            # were produced under a protocol this file no longer describes.
-            # Flag them rather than letting them pool with new results.
             if "schema_version" in existing.columns:
                 legacy = int(existing["schema_version"].isna().sum())
             else:
@@ -196,9 +189,8 @@ def _atomic_append_summary(summary_path: Path, summary_record: dict) -> None:
             if legacy:
                 print(
                     f"[results][WARNING] {summary_path} contains {legacy} row(s) "
-                    f"from an earlier schema with no recorded split protocol. Do "
-                    f"not aggregate them with new rows; filter on "
-                    f"schema_version == {SUMMARY_SCHEMA_VERSION}."
+                    f"without a schema version. Filter on "
+                    f"schema_version == {SUMMARY_SCHEMA_VERSION} before aggregation."
                 )
             for col in summary_record:
                 if col not in existing.columns:
@@ -223,7 +215,6 @@ def _dataset_slug(dataset: str) -> str:
 def _apply_dataset_protocol(config: argparse.Namespace) -> None:
     dataset_name = str(config.dataset).lower()
     if dataset_name == "camus":
-        # CAMUS multiclass labels: background, LV, myocardium, left atrium.
         config.semantic = True
         config.num_classes = 4
         config.classes = ["background", "lv", "myocardium", "left_atrium"]
@@ -295,7 +286,6 @@ def _resolve_dataset_bundle(config: argparse.Namespace):
 def _sorted_pairs(
     image_paths: np.ndarray, mask_paths: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Sort samples by image path for deterministic splitting."""
     order = np.argsort(image_paths.astype(str))
     return image_paths[order], mask_paths[order]
 
@@ -334,14 +324,7 @@ def get_or_create_shared_split(
 ) -> tuple[
     np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Path
 ]:
-    """Load (or create) a deterministic split file reused across all models.
-
-    When ``groups`` is supplied, the split is made at the group (patient) level
-    via :class:`GroupShuffleSplit`, so no group appears in more than one of
-    train/val/test. Grouped and ungrouped splits are cached under different
-    filenames so they can never be silently interchanged.
-    """
-
+    """Cache one train, validation and test split across models. Keep groups intact."""
     if not (0 < train_ratio < 1 and 0 < val_ratio < 1 and 0 < test_ratio < 1):
         raise ValueError("Split ratios must be in (0,1).")
     if abs((train_ratio + val_ratio + test_ratio) - 1.0) > 1e-6:
@@ -457,12 +440,7 @@ def get_or_create_shared_split(
 
 
 def _grouping_tag(groups: np.ndarray | None, group_regex: str | None) -> str:
-    """Cache-key fragment identifying the grouping used to build a split.
-
-    The regex must be part of the key: two different --group-regex values
-    produce genuinely different partitions, and a filename that ignored the
-    regex would silently reload the partition built by the previous one.
-    """
+    """Include the grouping pattern in the split cache key."""
     if groups is None:
         return ""
     if not group_regex:
@@ -472,7 +450,6 @@ def _grouping_tag(groups: np.ndarray | None, group_regex: str | None) -> str:
 
 
 def _assert_group_disjoint(splits: dict[str, np.ndarray]) -> None:
-    """Fail loudly if any group id appears in more than one split."""
     names = list(splits)
     for i in range(len(names)):
         for j in range(i + 1, len(names)):
@@ -501,17 +478,10 @@ def get_or_create_cv_split(
 ) -> tuple[
     np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, Path
 ]:
-    """K-fold cross-validation split, for datasets too small for a single holdout.
+    """Hold out one test fold and sample validation data from the remaining folds.
 
-    UDIAT has 163 images; a single 20% test split is ~33 cases, which cannot
-    separate methods that differ by a point or two of Dice. Cross-validation puts
-    every case in the test set exactly once across folds.
-
-    The test partition is fold ``fold`` of ``n_folds``; the validation set is
-    carved from the remaining folds (never from the test fold). When ``groups``
-    is given, :class:`GroupKFold` keeps groups intact -- note that GroupKFold is
-    deterministic, so ``seed`` then affects only initialisation and shuffling,
-    not the fold assignment.
+    With groups, the seed controls validation sampling. GroupKFold assigns
+    the test fold independently of the seed.
     """
     if not (0 <= int(fold) < int(n_folds)):
         raise ValueError(f"fold must be in [0, {n_folds}), got {fold}")
@@ -578,9 +548,7 @@ def get_or_create_cv_split(
         inner = GroupShuffleSplit(
             n_splits=1, test_size=float(val_fraction), random_state=int(seed)
         )
-        rel_train, rel_val = next(
-            inner.split(rest_idx, groups=groups[rest_idx])
-        )
+        rel_train, rel_val = next(inner.split(rest_idx, groups=groups[rest_idx]))
     train_idx = rest_idx[rel_train]
     val_idx = rest_idx[rel_val]
 
@@ -615,7 +583,6 @@ def get_or_create_cv_split(
 
 
 def build_model(config: argparse.Namespace) -> torch.nn.Module:
-    """Construct the model named by ``config.model`` (shared with profiling)."""
     adapter_flag = getattr(config, "use_detail_adapter", None)
     use_detail_adapter = True if adapter_flag is None else bool(adapter_flag)
     common = dict(
@@ -646,61 +613,57 @@ def build_model(config: argparse.Namespace) -> torch.nn.Module:
 
 
 def add_split_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
-    """Register split-protocol flags."""
     group = parser.add_argument_group("split protocol")
     group.add_argument(
         "--split-train-ratio",
         type=float,
         default=None,
-        help="Train fraction for the holdout split (default 0.6)",
+        help="Training fraction for holdout splits (default 0.6).",
     )
     group.add_argument(
         "--split-val-ratio",
         type=float,
         default=None,
-        help="Validation fraction for the holdout split (default 0.2)",
+        help="Validation fraction for holdout splits (default 0.2).",
     )
     group.add_argument(
         "--split-test-ratio",
         type=float,
         default=None,
-        help="Test fraction for the holdout split (default 0.2)",
+        help="Test fraction for holdout splits (default 0.2).",
     )
     group.add_argument(
         "--group-split",
         choices=("auto", "none"),
         default=None,
         help=(
-            "'auto' splits at the patient/case level where a grouping is known "
-            "(required for BUS-UCLM); 'none' forces an image-level split"
+            "Use the dataset grouping rule (auto) or split by image (none). "
+            "An explicit --group-regex overrides this setting."
         ),
     )
     group.add_argument(
         "--group-regex",
         type=str,
         default=None,
-        help=(
-            "Regex with one capture group, applied to the filename stem, that "
-            "yields the patient/case id. Overrides the per-dataset default."
-        ),
+        help="Pattern with one capture group for the group ID in each filename stem.",
     )
     group.add_argument(
         "--cv-folds",
         type=int,
         default=None,
-        help="Enable k-fold cross-validation with this many folds (e.g. 5 for UDIAT)",
+        help="Number of cross-validation folds (5 for UDIAT).",
     )
     group.add_argument(
         "--cv-fold",
         type=int,
         default=None,
-        help="Which fold is the test partition (0-indexed)",
+        help="Zero-based index of the test fold.",
     )
     group.add_argument(
         "--cv-val-fraction",
         type=float,
         default=None,
-        help="Fraction of the non-test folds held out for validation (default 0.15)",
+        help="Validation fraction of the remaining folds (default 0.15).",
     )
     return parser
 
@@ -708,11 +671,7 @@ def add_split_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPar
 def _resolve_groups(
     config: argparse.Namespace, image_paths: np.ndarray
 ) -> tuple[np.ndarray | None, dict]:
-    """Derive patient/case group ids according to the configured policy.
-
-    Returns ``(groups, info)``. ``groups`` is None for an image-level split.
-    ``info`` is recorded in the manifest so the executed protocol is auditable.
-    """
+    """Return group IDs and split metadata. Image-level splits have no group IDs."""
     policy = str(getattr(config, "group_split", "auto") or "auto").lower()
     dataset = normalize_dataset_name(config.dataset)
     explicit_regex = getattr(config, "group_regex", None)
@@ -720,10 +679,8 @@ def _resolve_groups(
     if policy == "none" and not explicit_regex:
         if dataset in GROUPING_REQUIRED:
             print(
-                f"[split][WARNING] {dataset} contains multiple images per patient "
-                f"but --group-split none was requested. The test set will share "
-                f"patients with train; results are not comparable to a "
-                f"patient-level protocol."
+                f"[split][WARNING] --group-split none splits {dataset} by image. "
+                "The same patient may appear in training and test sets."
             )
         return None, {"group_split": "none", "group_regex": None, "n_groups": None}
 
@@ -731,9 +688,8 @@ def _resolve_groups(
     if regex is None:
         if dataset in GROUPING_REQUIRED:
             raise ValueError(
-                f"{dataset} requires patient-level splitting but no group regex is "
-                f"configured. Pass --group-regex, or --group-split none to record "
-                f"an image-level split deliberately."
+                f"No grouping pattern for {dataset}. Use --group-regex for patient "
+                "IDs or --group-split none for an image-level split."
             )
         return None, {
             "group_split": "image_level",
@@ -761,7 +717,7 @@ def resolve_split(
     *,
     split_dir: Path,
 ):
-    """Build the train/val/test split and a record of the protocol used."""
+    """Return the split, its cache path and the protocol for the run manifest."""
     groups, group_info = _resolve_groups(config, image_paths)
     cv_folds = getattr(config, "cv_folds", None)
 
@@ -828,8 +784,6 @@ def resolve_split(
 def set_wavelet_moe_gate_temperature(
     model: torch.nn.Module, temperature: float
 ) -> None:
-    """Set the MoWE router Gumbel-Softmax temperature."""
-
     if temperature <= 0:
         raise ValueError(f"gate_temperature must be > 0, got {temperature}.")
 
@@ -845,8 +799,6 @@ def set_wavelet_moe_gate_temperature(
 
 
 def set_wavelet_moe_force_uniform(model: torch.nn.Module, enabled: bool) -> None:
-    """Force MoE to use uniform weights across experts (useful for warmup/ablations)."""
-
     dwt_layers = getattr(model, "dwt_layers", None)
     if dwt_layers is None:
         return
@@ -1059,9 +1011,7 @@ def main(
         fold_token = f"_cv{int(config.cv_fold)}of{int(config.cv_folds)}"
     else:
         fold_token = ""
-    base_run_id = (
-        f"{config.model}_{config.dataset}{fold_token}_seed{config.seed}_ep{config.epochs}"
-    )
+    base_run_id = f"{config.model}_{config.dataset}{fold_token}_seed{config.seed}_ep{config.epochs}"
     tag = getattr(config, "run_tag", None)
     run_id = f"{base_run_id}_{tag}" if tag else base_run_id
     checkpoint_dir = Path("experiments/checkpoints") / config.model
@@ -1103,9 +1053,6 @@ def main(
         print(f"{key}: {value}")
     print("-" * 20)
 
-    # CAMUS targets are mutually exclusive classes scored with softmax+argmax, so
-    # the objective must be a softmax objective too; a channel-wise sigmoid BCE
-    # optimises a different problem than the one being measured.
     if eval_mode == "camus_multiclass":
         criterion = MulticlassDiceCELoss(include_background=False).to(config.device)
     else:
@@ -1113,8 +1060,6 @@ def main(
     print(f"[loss] using {type(criterion).__name__} (eval_mode={eval_mode})")
     model = build_model(config)
 
-    # gate_balance_weight is now handled internally by MoWE models in __init__
-    # but we set it here for non-MoWE models or if config overrides are needed
     if not hasattr(model, "_track_gate_balance"):
         setattr(
             model,
@@ -1125,7 +1070,6 @@ def main(
         model, float(getattr(config, "gate_temperature", 1.0))
     )
 
-    # Compute and log parameter counts
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f"[model] Total parameters: {total_params:,}")
@@ -1179,7 +1123,9 @@ def main(
         split_protocol = {
             "split_protocol": "predefined",
             "group_split": (
-                "patient_level" if str(config.dataset).lower() == "camus" else "dataset_official"
+                "patient_level"
+                if str(config.dataset).lower() == "camus"
+                else "dataset_official"
             ),
             "group_regex": None,
             "n_train": int(len(X_train)),
@@ -1298,12 +1244,9 @@ def main(
         print(f"Epoch [{epoch}/{config.epochs}]")
         warmup_epochs = int(getattr(config, "gate_warmup_epochs", 0) or 0)
 
-        # Temperature annealing for Gumbel-Softmax gating
-        # After warmup, anneal from gate_temperature to gate_temperature_min
         if getattr(config, "gate_temperature_anneal", True) and epoch >= warmup_epochs:
             temp_start = float(getattr(config, "gate_temperature", 1.0))
             temp_min = float(getattr(config, "gate_temperature_min", 0.5))
-            # Linear annealing over remaining epochs after warmup
             remaining_epochs = config.epochs - warmup_epochs
             epochs_since_warmup = epoch - warmup_epochs
             if remaining_epochs > 0:
@@ -1476,12 +1419,9 @@ def main(
         "test_dice": test_log["dice"],
         "test_hd95": test_log["hd95"],
         "test_assd": test_log["assd"],
-        # Boundary metrics restricted to cases where both masks are non-empty,
-        # plus the miss rate that drives the penalised values above.
         "test_hd95_defined": test_log["hd95_defined"],
         "test_assd_defined": test_log["assd_defined"],
         "test_empty_pred_rate": test_log["empty_pred_rate"],
-        # Executed split protocol, so a results row is self-describing.
         "split_protocol": split_protocol.get("split_protocol"),
         "group_split": split_protocol.get("group_split"),
         "group_regex": split_protocol.get("group_regex"),
@@ -1526,12 +1466,7 @@ def _write_per_case_metrics(
     image_paths: np.ndarray,
     records: list[dict],
 ) -> Path | None:
-    """Write one row per test case, keyed to the image path.
-
-    Aggregate means cannot support a paired significance test; per-case rows can.
-    Rows are emitted in test-loader order, which is the order of ``image_paths``
-    because the test loader is unshuffled with ``drop_last=False``.
-    """
+    """Match case indices to image paths in the unshuffled test loader."""
     if not records:
         return None
 
@@ -1560,12 +1495,9 @@ def _write_per_case_metrics(
         rows.append(row)
 
     if len(records) != len(image_paths):
-        # Happens when --max-test-steps truncates evaluation. Such a run must not
-        # be pooled with a full evaluation, so make it visible rather than silent.
         print(
             f"[per_case][WARNING] wrote {len(records)} rows for {len(image_paths)} "
-            f"test images; evaluation was truncated and is not comparable to a "
-            f"full test pass."
+            "test images. Check for incomplete evaluation."
         )
 
     pd.DataFrame(rows).to_csv(out_path, index=False)
@@ -1576,7 +1508,6 @@ def _write_per_case_metrics(
 def _write_expert_usage(
     *, run_id: str, config: argparse.Namespace, model
 ) -> Path | None:
-    """Write the per-level routing shares of a MoWE run to CSV."""
     if not isinstance(model, MoWEUNet):
         return None
     if not hasattr(model, "expert_usage_percent_per_level"):
@@ -1626,7 +1557,7 @@ def _write_expert_usage(
 
 
 def _atomic_append_rows(path: Path, rows: list[dict]) -> None:
-    """Append rows to a CSV under an exclusive lock (concurrent-run safe)."""
+    """Lock the CSV while workers append results."""
     if not rows:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1646,7 +1577,6 @@ def _atomic_append_rows(path: Path, rows: list[dict]) -> None:
 
 
 def maybe_log_expert_usage(model):
-    """Log expert usage statistics for MoE models."""
     if isinstance(model, MoWEUNet):
         label = type(model).__name__
         print(f"[expert_usage] {label} expert usage statistics:")

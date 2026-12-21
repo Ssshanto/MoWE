@@ -75,12 +75,16 @@ def _case_id(dataset: str, index: int, source: str | Path, suffix: str = "") -> 
     return f"{_slug(dataset)}_{index:04d}_{_slug(stem)}{tail}"
 
 
-def _balanced_group_folds(case_ids: list[str], groups: list[str], seed: int) -> list[dict]:
+def _balanced_group_folds(
+    case_ids: list[str], groups: list[str], seed: int
+) -> list[dict]:
     if len(case_ids) != len(groups):
         raise ValueError("case_ids and groups must have equal length.")
     unique = sorted(set(groups))
     if len(unique) < 5:
-        raise ValueError(f"Five-fold CV requires at least five groups, got {len(unique)}.")
+        raise ValueError(
+            f"Five-fold CV requires at least five groups, got {len(unique)}."
+        )
 
     rng = np.random.default_rng(seed)
     tie_order = {group: float(rng.random()) for group in unique}
@@ -97,7 +101,9 @@ def _balanced_group_folds(case_ids: list[str], groups: list[str], seed: int) -> 
     folds = []
     for validation_groups in fold_groups:
         validation_set = set(validation_groups)
-        val = sorted(case for case, group in zip(case_ids, groups) if group in validation_set)
+        val = sorted(
+            case for case, group in zip(case_ids, groups) if group in validation_set
+        )
         train = sorted(all_cases.difference(val))
         folds.append({"train": train, "val": val})
     return folds
@@ -136,16 +142,23 @@ def _convert_binary(
         images, masks = load_dataset(str(root))
         masks = np.asarray(
             [
-                [str(path) for path in sorted(Path(str(image)).parent.glob(
-                    f"{Path(str(image)).stem}_mask*.png"
-                ))]
+                [
+                    str(path)
+                    for path in sorted(
+                        Path(str(image)).parent.glob(
+                            f"{Path(str(image)).stem}_mask*.png"
+                        )
+                    )
+                ]
                 for image in images
             ],
             dtype=object,
         )
     elif dataset == "BUS-UCLM":
         if not group_regex:
-            raise ValueError("BUS-UCLM requires --group-regex identifying its patients.")
+            raise ValueError(
+                "BUS-UCLM requires --group-regex identifying its patients."
+            )
         images, masks = load_bus_uclm_dataset(str(root), filter_empty=False)
     elif dataset == "UDIAT":
         images, masks = load_udiat_dataset(str(root), filter_empty=True)
@@ -175,7 +188,9 @@ def _convert_binary(
             {
                 "case_id": case,
                 "image": str(Path(str(image_path)).resolve()),
-                "masks": [str(Path(str(path)).resolve()) for path in np.atleast_1d(mask_paths)],
+                "masks": [
+                    str(Path(str(path)).resolve()) for path in np.atleast_1d(mask_paths)
+                ],
                 "group": group,
                 "split": "trainval",
             }
@@ -271,12 +286,17 @@ def _convert_camus(root: Path, output: Path, image_size: int | None = None):
                 }
             )
             index += 1
-    return cases, groups, manifest, {
-        "background": 0,
-        "left_ventricle": 1,
-        "myocardium": 2,
-        "left_atrium": 3,
-    }
+    return (
+        cases,
+        groups,
+        manifest,
+        {
+            "background": 0,
+            "left_ventricle": 1,
+            "myocardium": 2,
+            "left_atrium": 3,
+        },
+    )
 
 
 def convert(args: argparse.Namespace) -> Path:
